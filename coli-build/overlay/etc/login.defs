@@ -1,0 +1,12 @@
+# login.defs minimo para el login de consola de ColiOS.
+# LOGIN_TIMEOUT 0 desactiva el watchdog de uu_login: sus 60s por defecto
+# no se cancelan tras lanzar la shell como hijo y cerrarian la sesion.
+LOGIN_TIMEOUT 0
+LOGIN_RETRIES 3
+FAIL_DELAY 2
+TTYPERM 0620
+TTYGROUP tty
+DEFAULT_HOME yes
+ENV_PATH PATH=/usr/local/bin:/bin:/usr/bin
+ENV_SUPATH PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+MAIL_DIR /var/mail

@@ -1,0 +1,9 @@
+#%PAM-1.0
+# Servicio del login de consola (uu_login fija el servicio "login").
+# Sin pam_systemd: no hay systemd en ColiOS. Sin pam_nologin por ahora:
+# la imagen de laboratorio no bloquea cuentas con /etc/nologin.
+auth     required pam_unix.so
+account  required pam_unix.so
+password required pam_unix.so
+session  required pam_permit.so
+session  optional pam_env.so

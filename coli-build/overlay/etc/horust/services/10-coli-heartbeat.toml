@@ -1,0 +1,23 @@
+# Servicio minimo de prueba de ColiOS (track R, gate B2).
+# Si este log aparece en consola, Horust ya es PID 1 y supervisa servicios.
+command = "/bin/sh -c 'echo coli-service-ok; exec sleep infinity'"
+name = "coli-heartbeat"
+stdout = "STDOUT"
+stderr = "STDERR"
+working-directory = "/"
+user = "root"
+start-delay = "0s"
+
+[restart]
+strategy = "always"
+backoff = "1s"
+attempts = 0
+
+[environment]
+keep-env = false
+re-export = ["PATH"]
+additional = { COLI = "track-r" }
+
+[termination]
+signal = "TERM"
+wait = "5s"

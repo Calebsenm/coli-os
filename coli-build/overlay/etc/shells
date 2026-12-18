@@ -1,0 +1,3 @@
+# Shells validas para cuentas del sistema (una por linea, ruta absoluta).
+/bin/sh
+/usr/bin/brush

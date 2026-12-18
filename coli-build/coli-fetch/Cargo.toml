@@ -1,0 +1,16 @@
+[package]
+name = "coli-fetch"
+version = "0.1.0"
+edition = "2021"
+description = "Muestra la identidad basica de ColiOS leyendo /etc/os-release y /proc, con respaldo en uname/sysinfo/CPUID para kernels sin /proc completo (hk)"
+license = "MIT"
+
+[[bin]]
+name = "coli-fetch"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
+
+[profile.release]
+strip = true

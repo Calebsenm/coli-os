@@ -1,0 +1,8 @@
+Defaults secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+# hk aun no implementa devpts/ptmx (ROADMAP H, fase 2): con use_pty activo,
+# cualquier sudo desde una sesion con ctty falla al abrir el pty
+# ("unable to open pty"). Sin ctty (consola directa anterior) sudo caia en
+# modo sin pty y funcionaba. Retirar esta linea cuando devpts exista.
+Defaults !use_pty
+%sudo ALL=(ALL:ALL) ALL
+coli ALL=(ALL:ALL) NOPASSWD: ALL

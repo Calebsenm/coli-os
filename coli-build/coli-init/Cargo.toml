@@ -1,0 +1,16 @@
+[package]
+name = "coli-init"
+version = "0.1.0"
+edition = "2021"
+description = "PID 1 provisional de ColiOS (track R): monta /proc /sys /dev /run y cede a Horust o a shell de rescate"
+license = "MIT"
+
+[[bin]]
+name = "coli-init"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
+
+[profile.release]
+strip = true

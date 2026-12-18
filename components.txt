@@ -1,0 +1,47 @@
+# Colibrí — Componentes: rol, fase y pin (SOLO DISEÑO)
+
+xh
+- https://github.com/ducaale/xh/
+- Herramienta de línea de comando HTTP usada para descargas 
+  y operaciones de red en el build.
+
+coreutils
+- https://github.com/uutils/coreutils
+- Colección de herramientas básicas de Unix (ls, cp, mv, etc.) 
+  compiladas por uutils.
+
+shadow
+- https://github.com/uutils/shadow
+- Compila glibc + PAM para login real de consola. Usa tag 0.6.0 del workspace uutils/shadow.
+
+sudo-rs
+- https://github.com/trifectatechfoundation/sudo-rs
+- Implementación moderna de sudo en Rust. Compila glibc + PAM, similar a shadow.
+
+horust
+- https://github.com/FedericoPonzi/Horust
+- Herramienta Rust para componentes del sistema.
+
+hk
+- https://github.com/jgarzik/hk
+- kernel Rust
+
+coli-utils
+- https://github.com/Calebsenm/coli-utils
+- Repositorio propio de utilidades (getty, chkpwd, pkg y futuras herramientas).
+
+fd
+- https://github.com/sharkdp/fd
+- Buscador de archivos rápido, versión 10.2.0.
+
+ripgrep
+- https://github.com/BurntSushi/ripgrep
+- Buscador de patrones en archivos, versión 14.1.1.
+
+kibi
+- https://github.com/ilai-deutel/kibi
+- Herramienta v0.3.3.
+
+brush
+- https://github.com/reubeno/brush
+- Shell brush versión brush-shell-v0.5.0.

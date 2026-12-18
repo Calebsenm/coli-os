@@ -1,0 +1,11 @@
+NAME="ColiOS"
+PRETTY_NAME="ColiOS 0.1.0 (Track R)"
+ID=coli
+VERSION_ID="0.1.0-track-r"
+BUILD_ID="hk-c2f2e38"
+VENDOR_NAME="Coli Project"
+DEFAULT_HOSTNAME="coli"
+ANSI_COLOR="1;32"
+HOME_URL=""
+SUPPORT_URL=""
+BUG_REPORT_URL=""

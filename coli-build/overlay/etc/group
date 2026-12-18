@@ -1,0 +1,6 @@
+root:x:0:
+nogroup:x:65534:
+coli:x:1000:coli
+sudo:x:27:coli
+shadow:x:42:
+tty:x:5:

@@ -1,0 +1,26 @@
+# Consola principal: getty como root -> login (PAM) -> shell del usuario.
+# Horust ya hizo setsid en su wrapper, el getty toma la TTY (TIOCSCTTY) y
+# exec login; login autentica, abre la sesion PAM y ejecuta /usr/bin/brush
+# como coli. Cuando la shell sale, login termina y Horust relanza este
+# servicio (getty nuevo para el siguiente login). El nombre de archivo se
+# conserva para no dejar un servicio duplicado en el servidor al sincronizar.
+command = "/usr/bin/coli-getty --login /usr/bin/login"
+name = "console-getty"
+stdout = "STDOUT"
+stderr = "STDERR"
+user = "root"
+start-delay = "0s"
+
+[restart]
+strategy = "always"
+backoff = "1s"
+attempts = 0
+
+[environment]
+keep-env = false
+re-export = ["PATH"]
+additional = { COLI = "console" }
+
+[termination]
+signal = "TERM"
+wait = "5s"
