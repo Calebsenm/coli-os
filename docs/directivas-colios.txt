@@ -5,8 +5,9 @@ Note: this describes only what lives INSIDE the ColiOS image
 (BOOT_TIMEOUT, QEMU_MEM, QEMU_SMP, COLI_PID1 at build time) do not travel in
 the image: they belong to the 02/03 scripts on the host and the final user does not see them.
 
-Pin context (2026-12-20): hk cdb0b37c, coreutils 6a574fb3,
-sudo-rs 86f38748, shadow de6fd96a, Horust 48c9f0e4, coli-utils b12bd99a.
+Pin context (2026-12-20; canonical list: coli-build/pins.env):
+hk e4a6031, coreutils 6a574fb3, sudo-rs 86f38748, shadow de6fd96a,
+Horust 48c9f0e4, coli-utils b12bd99a.
 
 
 1) BOOT DIRECTIVES - GRUB (boot/grub.cfg, comes from hk)
@@ -29,9 +30,10 @@ multiboot2 /boot/kernel console=ttyS0 root=/dev/ram0 [extras]
     console=ttyS0 : main console = serial. With console=tty0
                     (VirtualBox variant) the preferred one is the screen.
     root=/dev/ram0: the initial root is the RAM disk of the initramfs.
-                    The step to the installed root on disk is done
-                    by coli-init with mount + pivot_root (pending, see
-                    lista-distro.md step 2).
+                    On the disk image, coli-init loads ahci/nvme/ext4,
+                    finds the COLIROOT partition by its ext4 label and
+                    switch_roots to it (moving /dev, /proc and /sys).
+                    Without COLIROOT (live ISO) it continues in RAM.
 
 module2 /boot/initramfs.cpio initramfs
     Passes the initramfs to the kernel. Since the 02 update, that
@@ -47,6 +49,15 @@ rdinit=<ruta>   (according to the PID1 mode chosen when building the image)
 
 gfxpayload (1024x768x32 en UEFI / text en BIOS)
     Boot framebuffer mode that GRUB hands to the kernel.
+
+Disk image (coli-disk.img)
+    MBR + GRUB BIOS (grub-install). boot/grub.cfg is hk's, with
+    `search --label COLIBOOT` before the menu (the boot partition is FAT32
+    labelled COLIBOOT; the root is ext4 labelled COLIROOT).
+    Its console is serial only (ttyS0): in VirtualBox, enable a serial
+    port (COM1) or you will see a black screen after GRUB.
+    Verified in QEMU (2026-12-21): GRUB from disk -> hk -> coli-init ->
+    switch_root to /dev/sda2 -> Horust + heartbeat.
 
 
 2) SERVICE DIRECTIVES - HORUST (etc/horust/services/*.toml)

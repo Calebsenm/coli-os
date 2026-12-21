@@ -46,7 +46,7 @@ BOOT_ARGS=()
 if [[ "$MODE" == "--disk" ]]; then
     [[ -f "$DISK_IMG" ]] || die "Missing $DISK_IMG: run ./02-make-init-and-iso.sh first."
     SERIAL_LOG="$LOG_DIR/coli-disk-serial.log"
-    BOOT_ARGS=(-boot c -device ahci,id=ahci0
+    BOOT_ARGS=(-boot c -device ich9-ahci,id=ahci0
         -drive id=disk0,if=none,format=raw,file="$DISK_IMG"
         -device ide-hd,drive=disk0,bus=ahci0.0)
     # Test fixtures of hk (run-qemu.sh): without them, the SYSFS/USB/SCSI/NVMe
@@ -57,9 +57,9 @@ if [[ "$MODE" == "--disk" ]]; then
         BOOT_ARGS+=(-device qemu-xhci,id=xhci -device ich9-usb-ehci1,id=ehci
             -device qemu-xhci,id=xhci2 -device usb-hub,id=hub0,bus=xhci2.0,port=1
             -drive id=usbdisk,if=none,format=raw,file="$HK_DIR/target/vfat.img",snapshot=on
-            -device usb-storage,drive=usbdisk,bus=ahci.0
+            -device usb-storage,drive=usbdisk,bus=xhci.0
             -drive id=usbdisk2,if=none,format=raw,file="$HK_DIR/target/vfat.img",snapshot=on
-            -device usb-storage,drive=usbdisk2,bus=ahci.0.1,port=1.1,removable=on
+            -device usb-storage,drive=usbdisk2,bus=xhci2.0,port=1.1,removable=on
             -drive id=ahcidisk,if=none,format=raw,file="$HK_DIR/target/vfat.img",snapshot=on
             -device ide-hd,drive=ahcidisk,bus=ahci0.1
             -drive id=nvme0,if=none,format=raw,file="$HK_DIR/target/vfat.img",snapshot=on

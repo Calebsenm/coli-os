@@ -55,6 +55,33 @@ fn mount(source: &str, target: &str, fstype: &str, data: &str) -> bool {
     }
 }
 
+/// Move an already-mounted filesystem to a new path (`mount --move`).
+/// It is the standard initramfs handoff: the installed root inherits
+/// /dev, /proc and /sys before Horust starts from the disk.
+fn move_mount(source: &str, target: &str) -> bool {
+    let c_source = CString::new(source).unwrap_or_default();
+    let c_target = CString::new(target).unwrap_or_default();
+    let rc = unsafe {
+        libc::mount(
+            c_source.as_ptr(),
+            c_target.as_ptr(),
+            std::ptr::null(),
+            libc::MS_MOVE,
+            std::ptr::null(),
+        )
+    };
+    if rc == 0 {
+        log(&format!("moved {source} -> {target}"));
+        true
+    } else {
+        log_err(&format!(
+            "could not move {source} -> {target}: {}",
+            io::Error::last_os_error()
+        ));
+        false
+    }
+}
+
 /// Load only what the installed root needs to appear and
 /// mount (the .ko files from hk are already in the initramfs). Red
 /// and USB are loaded later, already with the root mounted: enumerating
@@ -195,10 +222,29 @@ fn switch_to_installed_root() -> bool {
         return false;
     }
     log(&format!("switch_root -> {dev} (Horust from disk)"));
+    // Hand the virtual filesystems over to the new root: busybox
+    // switch_root does not move them, and without /dev the getty cannot
+    // open /dev/ttyS0, /dev/tty1 or /dev/console.
+    for (src, dst) in [
+        ("/dev", "/newroot/dev"),
+        ("/proc", "/newroot/proc"),
+        ("/sys", "/newroot/sys"),
+    ] {
+        move_mount(src, dst);
+    }
     let err = Command::new("/sbin/switch_root")
         .arg("/newroot")
         .arg("/bin/horust")
         .exec();
+    // exec only returns if switch_root could not even start: recover the
+    // mounts so the RAM fallback keeps a working /dev.
+    for (src, dst) in [
+        ("/newroot/sys", "/sys"),
+        ("/newroot/proc", "/proc"),
+        ("/newroot/dev", "/dev"),
+    ] {
+        move_mount(src, dst);
+    }
     log_err(&format!("switch_root returned: {err}"));
     false
 }

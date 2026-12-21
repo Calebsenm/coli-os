@@ -2,7 +2,8 @@
 
 ## Requirements
 
-- Linux Debian/Ubuntu x86_64 with `sudo` for apt (first time).
+- Linux Debian/Ubuntu x86_64 with `sudo` for apt (first time). `02` also
+  needs `sudo`: it uses loop devices, `chown` and `cpio` to build the disk image.
 - Internet the first time: the `01` script clones third-party pins and
   downloads fixed Musl releases (ripgrep/fd/Brush).
 - Optional KVM: without `/dev/kvm`, QEMU runs in TCG (slow but valid).
@@ -41,7 +42,11 @@ COLI_PID1=coli-init ./02-make-init-and-iso.sh
 # 3) Automatic startup gate (searches for markers in the serial log)
 QEMU_SMP=1 ./03-run-qemu.sh --coli
 
-# 4) Interactive VM (exit with Ctrl-A and then X)
+# 4) Disk image as a SATA/AHCI disk (no ISO): serial log in
+#    work/logs/coli-disk-serial.log
+QEMU_SMP=1 ./03-run-qemu.sh --disk
+
+# 5) Interactive VM (exit with Ctrl-A and then X)
 QEMU_SMP=1 ./03-run-qemu.sh --interactive
 ```
 
@@ -55,8 +60,20 @@ Outputs:
 coli-build/work/artifacts/   compiled/downloaded binaries
 coli-build/work/images/coli.iso            Development ISO (serial)
 coli-build/work/images/coli-vbox.iso       screen/keyboard variant
+coli-build/work/images/coli-disk.img       Installable disk (BIOS/MBR, 2G)
 coli-build/work/logs/        build logs and serial boot log
 ```
+
+## Disk image
+
+`02` also creates `coli-disk.img` (2G, BIOS/MBR + GRUB): a 256M FAT32 boot
+partition (`COLIBOOT`: GRUB, kernel, initramfs) and an ext4 root
+(`COLIROOT`: the whole stage). It needs `sudo` (loop devices, chown, cpio).
+
+Its console is serial only (`ttyS0`), so in VirtualBox enable the serial
+port (COM1) or you will see a black screen after GRUB. Verified in QEMU on
+2026-12-21: GRUB from disk -> hk -> `coli-init` -> `switch_root` to
+`/dev/sda2` -> Horust + heartbeat.
 
 ## Post-boot verification
 

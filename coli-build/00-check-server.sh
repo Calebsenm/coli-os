@@ -31,12 +31,13 @@ fi
 APT_PACKAGES=(
     git curl file cpio gzip python3 binutils dpkg-dev
     build-essential pkg-config musl-tools protobuf-compiler libpam0g-dev libcrypt-dev
-    qemu-system-x86 grub-pc-bin grub-common mtools xorriso
-    dosfstools fdisk util-linux gpgv xz-utils ubuntu-keyring zstd
+    qemu-system-x86 grub-pc-bin grub-common grub2-common mtools xorriso
+    dosfstools fdisk util-linux e2fsprogs gpgv xz-utils ubuntu-keyring zstd
 )
 COMMANDS=(
     git cargo rustc rustup make gcc protoc file cpio gzip
     qemu-system-x86_64 grub-mkrescue mkfs.vfat mcopy dpkg-deb readelf
+    grub-install mkfs.ext4 sfdisk losetup
 )
 
 check_commands() {

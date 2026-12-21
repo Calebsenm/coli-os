@@ -208,7 +208,7 @@ fi
 
 log "Packing the initramfs (newc, uncompressed: so GRUB loads it in hk)..."
 INITRD="$IMG_DIR/coli-initramfs.cpio"
-( cd "$STAGE" && find . -print0 | LC_ALL=C sort -z | sudo cpio --null -o -H newc ) > "$INITRD" 2>"$LOG_DIR/cpio.log"
+( cd "$STAGE" && sudo find . -print0 | LC_ALL=C sort -z | sudo cpio --null -o -H newc ) > "$INITRD" 2>"$LOG_DIR/cpio.log"
 log "initramfs: $INITRD ($(du -h "$INITRD" | cut -f1))"
 if [[ "$MODE" == "boot_tester" ]]; then
     # Second cpio file (device/hardlinks of CPIO_*), as in hk:
