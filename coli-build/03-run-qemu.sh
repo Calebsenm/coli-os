@@ -3,6 +3,7 @@
 #   --stock      : B0 gate of hk (make check in repos/hk: build+boot test)
 #   --coli    : boot test of our ISO (timeout + serial log + markers)
 #   --disk    : boot test of coli-disk.img as a SATA/AHCI disk (no ISO)
+#   --disk-interactive: interactive QEMU with the disk (login/persistence)
 #   --interactive: interactive QEMU with the ColiOS ISO (Ctrl-A X to exit)
 # Variables: QEMU_MEM (512M), QEMU_SMP (4), BOOT_TIMEOUT (600), NIC (virtio)
 set -euo pipefail
@@ -23,8 +24,8 @@ mkdir -p "$LOG_DIR"
 
 MODE="${1:---coli}"
 case "$MODE" in
-    --stock|--coli|--disk|--interactive) ;;
-    *) echo "Usage: $0 [--stock|--coli|--disk|--interactive]" >&2; exit 2 ;;
+    --stock|--coli|--disk|--disk-interactive|--interactive) ;;
+    *) echo "Usage: $0 [--stock|--coli|--disk|--disk-interactive|--interactive]" >&2; exit 2 ;;
 esac
 
 if [[ "$MODE" == "--stock" ]]; then
@@ -39,11 +40,11 @@ if [[ "$MODE" == "--stock" ]]; then
 fi
 
 DISK_IMG="$IMG_DIR/coli-disk.img"
-[[ "$MODE" == "--disk" ]] || [[ -f "$ISO" ]] || die "Missing $ISO: run ./02-make-init-and-iso.sh first."
+[[ "$MODE" == "--disk" || "$MODE" == "--disk-interactive" ]] || [[ -f "$ISO" ]] || die "Missing $ISO: run ./02-make-init-and-iso.sh first."
 
 # Boot: ISO from CD, or installable disk via AHCI (SATA) without ISO.
 BOOT_ARGS=()
-if [[ "$MODE" == "--disk" ]]; then
+if [[ "$MODE" == "--disk" || "$MODE" == "--disk-interactive" ]]; then
     [[ -f "$DISK_IMG" ]] || die "Missing $DISK_IMG: run ./02-make-init-and-iso.sh first."
     SERIAL_LOG="$LOG_DIR/coli-disk-serial.log"
     BOOT_ARGS=(-boot c -device ich9-ahci,id=ahci0
@@ -93,6 +94,17 @@ if [[ "$MODE" == "--interactive" ]]; then
     exec qemu-system-x86_64 \
         -cpu "$CPU_MODEL" \
         -cdrom "$ISO" -boot d -nographic \
+        -m "$MEM" -smp "$SMP" \
+        -serial mon:stdio -serial null \
+        "${NET_ARGS[@]}"
+fi
+
+if [[ "$MODE" == "--disk-interactive" ]]; then
+    echo "[03] Interactive QEMU (Ctrl-A X to exit). Disk: $DISK_IMG"
+    echo "     login: coli  password: coli   (writes persist in the image)"
+    exec qemu-system-x86_64 \
+        -cpu "$CPU_MODEL" \
+        "${BOOT_ARGS[@]}" -nographic \
         -m "$MEM" -smp "$SMP" \
         -serial mon:stdio -serial null \
         "${NET_ARGS[@]}"

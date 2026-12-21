@@ -46,7 +46,11 @@ QEMU_SMP=1 ./03-run-qemu.sh --coli
 #    work/logs/coli-disk-serial.log
 QEMU_SMP=1 ./03-run-qemu.sh --disk
 
-# 5) Interactive VM (exit with Ctrl-A and then X)
+# 5) Interactive disk (login coli/coli; writes persist in the image;
+#    exit with Ctrl-A and then X)
+QEMU_SMP=1 ./03-run-qemu.sh --disk-interactive
+
+# 6) Interactive VM with the ISO (exit with Ctrl-A and then X)
 QEMU_SMP=1 ./03-run-qemu.sh --interactive
 ```
 

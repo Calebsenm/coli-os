@@ -30,6 +30,8 @@ QEMU_SMP=1 ./03-run-qemu.sh --interactive
 # login: coli  Password: coli
 # Disk image instead of the ISO (SATA/AHCI):
 QEMU_SMP=1 ./03-run-qemu.sh --disk
+# Interactive shell on the disk (login coli/coli; files persist):
+QEMU_SMP=1 ./03-run-qemu.sh --disk-interactive
 ```
 
 ## Notes
