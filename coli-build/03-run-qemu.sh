@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# ColiOS track R - probar arranque en QEMU, en el servidor.
-#   --stock      : gate B0 de hk (make check en repos/hk: build+boot test)
-#   --coli    : boot test de nuestra ISO (timeout + log serie + marcadores)
-#   --interactive: QEMU interactivo con la ISO ColiOS (Ctrl-A X para salir)
+# ColiOS track R - test boot in QEMU, on the server.
+#   --stock      : B0 gate of hk (make check in repos/hk: build+boot test)
+#   --coli    : boot test of our ISO (timeout + serial log + markers)
+#   --disk    : boot test of coli-disk.img as a SATA/AHCI disk (no ISO)
+#   --interactive: interactive QEMU with the ColiOS ISO (Ctrl-A X to exit)
 # Variables: QEMU_MEM (512M), QEMU_SMP (4), BOOT_TIMEOUT (600), NIC (virtio)
 set -euo pipefail
 
@@ -22,25 +23,58 @@ mkdir -p "$LOG_DIR"
 
 MODE="${1:---coli}"
 case "$MODE" in
-    --stock|--coli|--interactive) ;;
-    *) echo "Uso: $0 [--stock|--coli|--interactive]" >&2; exit 2 ;;
+    --stock|--coli|--disk|--interactive) ;;
+    *) echo "Usage: $0 [--stock|--coli|--disk|--interactive]" >&2; exit 2 ;;
 esac
 
 if [[ "$MODE" == "--stock" ]]; then
-    [[ -f "$BUILD_ENV" ]] || die "Falta $BUILD_ENV: corre 01 primero."
+    [[ -f "$BUILD_ENV" ]] || die "Missing $BUILD_ENV: run 01 first."
     # shellcheck source=/dev/null
     . "$BUILD_ENV"
-    echo "[03] Gate B0: hk stock (make check en $HK_DIR)..."
-    # -t acota el boot a BOOT_TEST_TIMEOUT y deja el log en target/qemu/serial.log
+    echo "[03] Gate B0: hk stock (make check in $HK_DIR)..."
+    # -t limits the boot to BOOT_TEST_TIMEOUT and leaves the log in target/qemu/serial.log
     make -C "$HK_DIR" check BOOT_TEST_TIMEOUT="$TIMEOUT"
-    echo "[03] B0 OK: hk stock arranca y pasa sus boot tests."
+    echo "[03] B0 OK: hk stock boots and passes its boot tests."
     exit 0
 fi
 
-[[ -f "$ISO" ]] || die "Falta $ISO: corre ./02-make-init-and-iso.sh primero."
+DISK_IMG="$IMG_DIR/coli-disk.img"
+[[ "$MODE" == "--disk" ]] || [[ -f "$ISO" ]] || die "Missing $ISO: run ./02-make-init-and-iso.sh first."
 
-# hk exige features de CPU moderna (RDTSCP/SMAP/SMEP): con el modelo qemu64
-# por defecto entra en panic. Igual que run-qemu.sh de hk: host con KVM, max en TCG.
+# Boot: ISO from CD, or installable disk via AHCI (SATA) without ISO.
+BOOT_ARGS=()
+if [[ "$MODE" == "--disk" ]]; then
+    [[ -f "$DISK_IMG" ]] || die "Missing $DISK_IMG: run ./02-make-init-and-iso.sh first."
+    SERIAL_LOG="$LOG_DIR/coli-disk-serial.log"
+    BOOT_ARGS=(-boot c -device ahci,id=ahci0
+        -drive id=disk0,if=none,format=raw,file="$DISK_IMG"
+        -device ide-hd,drive=disk0,bus=ahci0.0)
+    # Test fixtures of hk (run-qemu.sh): without them, the SYSFS/USB/SCSI/NVMe
+    # suites fail with "no device" instead of testing the kernel.
+    # I build the images with the stock `make check`.
+    [[ -f "$BUILD_ENV" ]] && . "$BUILD_ENV"
+    if [[ -n "${HK_DIR:-}" && -f "$HK_DIR/target/vfat.img" ]]; then
+        BOOT_ARGS+=(-device qemu-xhci,id=xhci -device ich9-usb-ehci1,id=ehci
+            -device qemu-xhci,id=xhci2 -device usb-hub,id=hub0,bus=xhci2.0,port=1
+            -drive id=usbdisk,if=none,format=raw,file="$HK_DIR/target/vfat.img",snapshot=on
+            -device usb-storage,drive=usbdisk,bus=ahci.0
+            -drive id=usbdisk2,if=none,format=raw,file="$HK_DIR/target/vfat.img",snapshot=on
+            -device usb-storage,drive=usbdisk2,bus=ahci.0.1,port=1.1,removable=on
+            -drive id=ahcidisk,if=none,format=raw,file="$HK_DIR/target/vfat.img",snapshot=on
+            -device ide-hd,drive=ahcidisk,bus=ahci0.1
+            -drive id=nvme0,if=none,format=raw,file="$HK_DIR/target/vfat.img",snapshot=on
+            -device nvme,drive=nvme0,serial=hknvme0)
+    fi
+    if [[ -n "${HK_DIR:-}" && -f "$HK_DIR/target/disk.img" ]]; then
+        BOOT_ARGS+=(-drive file="$HK_DIR/target/disk.img",if=none,id=vd0,format=raw,snapshot=on
+            -device virtio-blk-pci,drive=vd0,num-queues=2,serial=hk0,disable-legacy=on)
+    fi
+else
+    BOOT_ARGS=(-cdrom "$ISO" -boot d)
+fi
+
+# hk requires modern CPU features (RDTSCP/SMAP/SMEP): with the qemu64
+# default model it enters panic. Same as run-qemu.sh in hk: host with KVM, max in TCG.
 CPU_MODEL="${QEMU_CPU:-}"
 if [[ -z "$CPU_MODEL" ]]; then
     if [[ -w /dev/kvm ]]; then CPU_MODEL=host; else CPU_MODEL=max; fi
@@ -51,11 +85,11 @@ case "${NIC:-virtio}" in
     virtio) NET_ARGS=(-netdev user,id=net0 -device virtio-net-pci,netdev=net0) ;;
     e1000)  NET_ARGS=(-netdev user,id=net0 -device e1000,netdev=net0) ;;
     none)   NET_ARGS=() ;;
-    *) die "NIC debe ser virtio|e1000|none" ;;
+    *) die "NIC must be virtio|e1000|none" ;;
 esac
 
 if [[ "$MODE" == "--interactive" ]]; then
-    echo "[03] QEMU interactivo (Ctrl-A X para salir). ISO: $ISO"
+    echo "[03] Interactive QEMU (Ctrl-A X to exit). ISO: $ISO"
     exec qemu-system-x86_64 \
         -cpu "$CPU_MODEL" \
         -cdrom "$ISO" -boot d -nographic \
@@ -64,15 +98,16 @@ if [[ "$MODE" == "--interactive" ]]; then
         "${NET_ARGS[@]}"
 fi
 
-# --- Boot test ColiOS: serie a archivo, timeout, marcadores ------------------
+# --- Boot test ColiOS: serial log to file, timeout, markers ------------------
 rm -f "$SERIAL_LOG"
 echo "[03] Boot test ColiOS (timeout ${TIMEOUT}s, log: $SERIAL_LOG)..."
-# ColiOS/Horust no se apaga solo al arrancar: sin esto, el test esperaria el
-# timeout completo. Vigila el log y corta QEMU al ver el marcador de exito.
+# ColiOS/Horust do not shut down by themselves on boot: without this, the test
+# would wait for the full timeout. Watch the log and stop QEMU when the
+# success marker is seen.
 set +e
 timeout "$TIMEOUT" qemu-system-x86_64 \
     -cpu "$CPU_MODEL" \
-    -cdrom "$ISO" -boot d -nographic \
+    "${BOOT_ARGS[@]}" -nographic \
     -m "$MEM" -smp "$SMP" \
     -serial file:"$SERIAL_LOG" -serial null \
     -no-reboot \
@@ -81,7 +116,7 @@ QEMU_WRAPPER_PID=$!
 deadline=$((SECONDS + TIMEOUT))
 while (( SECONDS < deadline )); do
     if [[ -f "$SERIAL_LOG" ]] && grep -a -qE "coli-service-ok|BOOT_COMPLETE|KERNEL PANIC" "$SERIAL_LOG"; then
-        echo "[03] Marcador detectado en el log; deteniendo QEMU..."
+        echo "[03] Marker detected in the log; stopping QEMU..."
         pkill -f '[q]emu-system-x86_64' 2>/dev/null || true
         break
     fi
@@ -92,30 +127,30 @@ wait "$QEMU_WRAPPER_PID" 2>/dev/null
 set -e
 sync 2>/dev/null || true
 
-[[ -f "$SERIAL_LOG" ]] || die "QEMU no creo log serie ($SERIAL_LOG)"
-echo "--- ultimas 40 lineas del log serie ---"
+[[ -f "$SERIAL_LOG" ]] || die "QEMU did not create the serial log ($SERIAL_LOG)"
+echo "--- last 40 lines of the serial log ---"
 tail -40 "$SERIAL_LOG" || true
 echo "---------------------------------------"
 
 fail=0
-# Fallos duros de cualquier kernel: panic o FAIL de boot_tester.
+# Hard failures of any kernel: panic or FAIL of boot_tester.
 if grep -qE "KERNEL PANIC|BOOT_FAIL|FAIL:" "$SERIAL_LOG"; then
-    echo "[03][FALLO] Marcador de fallo en el log serie." >&2
+    echo "[03][FAILURE] Failure marker in the serial log." >&2
     grep -E "KERNEL PANIC|BOOT_FAIL|FAIL:" "$SERIAL_LOG" | head -20 >&2 || true
     fail=1
 fi
-# El boot ColiOS debe llegar, como minimo, al init que toque:
+# The ColiOS boot must reach, at minimum, the init it touches:
 #  - B1 (boot_tester): BOOT_COMPLETE / Powering off
-#  - B2 (coli-init/Horust): banner + servicio heartbeat de ColiOS
+#  - B2 (coli-init/Horust): banner + ColiOS heartbeat service
 if grep -q "coli-init: start" "$SERIAL_LOG"; then
     grep -q "coli-service-ok" "$SERIAL_LOG" \
-        || { echo "[03][FALLO] coli-init arranco pero el servicio Horust no reporto OK." >&2; fail=1; }
+        || { echo "[03][FAILURE] coli-init started but the Horust service did not report OK." >&2; fail=1; }
 elif grep -q "BOOT_COMPLETE" "$SERIAL_LOG"; then
-    echo "[03] Boot tipo B1/stock detectado (boot_tester)."
+    echo "[03] B1/stock boot type detected (boot_tester)."
 else
-    echo "[03][FALLO] Sin marcador de arranque valido (ni coli-init ni BOOT_COMPLETE)." >&2
+    echo "[03][FAILURE] No valid boot marker (neither coli-init nor BOOT_COMPLETE)." >&2
     fail=1
 fi
 
 [[ "$fail" -eq 0 ]] || exit 1
-echo "[03] BOOT COLI OK (ver log completo en $SERIAL_LOG)"
+echo "[03] BOOT COLI OK (see the full log in $SERIAL_LOG)"

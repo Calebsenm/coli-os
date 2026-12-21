@@ -1,36 +1,36 @@
 # ColiOS
 
 
-Un sistema operativo experimental, hecho en Rust, pensado para servidores.
-La idea es simple juntar proyectos opensource bajo un mismo OS. 
-Coli hace referencia a colibri
+An experimental operating system, made in Rust, designed for servers.
+The idea is simple: join open source projects under the same OS. 
+Coli refers to colibri
 
 ![Colibrí Logo](logo.png)
 
 
 
-## Actualmente 
+## Currently 
 
-- Arranca en QEMU: GRUB → kernel `hk` → `coli-init` → Horust.
-- Login por consola con contraseña: usuario `coli`, clave `coli`.
-- `sudo id` y `sudo -s` funcionan. Tu shell es Brush.
-- Todo vive en RAM, al apagar se borra.
+- Boots on QEMU: GRUB → kernel `hk` → `coli-init` → Horust.
+- Console login with password: user `coli`, key `coli`.
+- `sudo id` and `sudo -s` work. Your shell is Brush.
+- Everything lives in RAM; it is wiped on shutdown.
 
 
-## Cómo probarlo
+## How to try it
 
-La guía de compilación está en [BUILD.md](BUILD.md).
-Ya compilada puedes probar con : 
+The build guide is in [docs/build.md](docs/build.md). The rest of the project documentation lives in [`docs/`](docs/).
+Already built, you can try it with: 
 
 ```bash
 QEMU_SMP=1 ./03-run-qemu.sh --interactive
 # login: coli  Password: coli
 ```
 
-## Notas
+## Notes
 
-- `hk` todavía no tiene devpts: usa `sudo -s`, no `sudo su`.
-- Versiones exactas de cada pieza: `coli-build/pins.env`.
+- `hk` still has no devpts: use `sudo -s`, not `sudo su`.
+- Exact versions of each piece: `coli-build/pins.env`.
 
 
 

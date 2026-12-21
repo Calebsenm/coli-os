@@ -1,0 +1,112 @@
+# ColiOS directives (inside the image)
+=========================================
+Note: this describes only what lives INSIDE the ColiOS image
+(live ISO and installable disk). The server test variables
+(BOOT_TIMEOUT, QEMU_MEM, QEMU_SMP, COLI_PID1 at build time) do not travel in
+the image: they belong to the 02/03 scripts on the host and the final user does not see them.
+
+Pin context (2026-12-20): hk cdb0b37c, coreutils 6a574fb3,
+sudo-rs 86f38748, shadow de6fd96a, Horust 48c9f0e4, coli-utils b12bd99a.
+
+
+1) BOOT DIRECTIVES - GRUB (boot/grub.cfg, comes from hk)
+------------------------------------------------------------
+set timeout=0
+    GRUB does not wait in the menu: it boots immediately.
+
+set default=0
+    Default entry: the first ("ColiOS (kernel hk)").
+
+terminal_output serial
+    GRUB shows its output on the serial port (ttyS0).
+    VirtualBox variant (coli-vbox.iso): "console serial" so it
+    is also visible on the graphical screen.
+
+insmod multiboot2
+    Loads support for hk's boot format.
+
+multiboot2 /boot/kernel console=ttyS0 root=/dev/ram0 [extras]
+    console=ttyS0 : main console = serial. With console=tty0
+                    (VirtualBox variant) the preferred one is the screen.
+    root=/dev/ram0: the initial root is the RAM disk of the initramfs.
+                    The step to the installed root on disk is done
+                    by coli-init with mount + pivot_root (pending, see
+                    lista-distro.md step 2).
+
+module2 /boot/initramfs.cpio initramfs
+    Passes the initramfs to the kernel. Since the 02 update, that
+    file also carries hk's modules.cpio appended
+    (cat initramfs + modules.cpio, just like hk's `make iso`),
+    so /sbin/modprobe and boot_tester find /lib/modules/<release>.
+
+rdinit=<ruta>   (according to the PID1 mode chosen when building the image)
+    boot_tester: without rdinit; hk falls back to /bin/init (stock boot_tester).
+    coli-init   : rdinit=/bin/coli-init
+    horust      : rdinit=/bin/horust
+    On the installable disk image, the same criterion is kept.
+
+gfxpayload (1024x768x32 en UEFI / text en BIOS)
+    Boot framebuffer mode that GRUB hands to the kernel.
+
+
+2) SERVICE DIRECTIVES - HORUST (etc/horust/services/*.toml)
+----------------------------------------------------------------
+Apply to 10-coli-heartbeat.toml and 20-console-shell.toml.
+
+command = "..."
+    Service program. Example: /usr/bin/coli-getty --login /usr/bin/login
+    (getty as root -> login/PAM -> /usr/bin/brush as user coli).
+    Heartbeat: /bin/sh -c 'echo coli-service-ok; exec sleep infinity'.
+
+name = "..."
+    Service name in logs and in Horust's UDS.
+
+user = "root"
+    User the service runs as.
+
+stdout = "STDOUT" / stderr = "STDERR"
+    The service output goes to Horust's console/log.
+
+working-directory = "/"
+    Initial working directory (only if the service defines it).
+
+start-delay = "0s"
+    Delay before starting the service at boot.
+
+[restart]
+strategy = "always"   If the process exits, Horust restarts it.
+attempts = 0          No retry limit (0 = always).
+backoff  = "1s"       Wait 1 s between retries.
+    Practical effect: when the user's shell exits, login ends
+    and a new getty appears for the next login.
+
+[environment]
+keep-env = false      The service does NOT inherit Horust's environment.
+re-export = ["PATH"]  ...except for the listed variables.
+additional = { COLI = "console" }   (or "track-r" in the heartbeat)
+                      Service-specific variables.
+
+[termination]
+signal = "TERM"       On shutdown, Horust sends SIGTERM.
+wait   = "5s"         Wait up to 5 s and then continue shutdown.
+
+
+3) AVAILABLE KERNEL PARAMETERS (optional, not currently enabled in Coli)
+---------------------------------------------------------------------------
+watchdog_thresh=N
+    Soft lockup detector threshold (default 10 s; reported when
+    exceeding 2*N without going through a scheduling point). 0 disables it.
+    Related: this was the "BUG: soft lockup ... stuck for 351s" warning
+    seen under TCG without KVM (kernel/time/watchdog.rs in hk).
+
+quiet
+    Reduces kernel messages during boot.
+
+
+SUMMARY
+-------
+GRUB decides HOW to boot; the kernel cmdline decides WHICH console
+and WHICH PID 1 (rdinit); Horust decides WHICH services run, HOW they
+are restarted, and HOW they are shut down. None of this includes the
+server test variables (BOOT_TIMEOUT and company), which die with
+script 03 on the host.

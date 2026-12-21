@@ -1,5 +1,5 @@
-# Servicio minimo de prueba de ColiOS (track R, gate B2).
-# Si este log aparece en consola, Horust ya es PID 1 y supervisa servicios.
+# Minimal test service for ColiOS (track R, gate B2).
+# If this log appears on the console, Horust is already PID 1 and supervising services.
 command = "/bin/sh -c 'echo coli-service-ok; exec sleep infinity'"
 name = "coli-heartbeat"
 stdout = "STDOUT"

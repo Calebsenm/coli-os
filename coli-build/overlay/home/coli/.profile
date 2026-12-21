@@ -1,4 +1,4 @@
-# Perfil de login de coli (lo lee Brush como shell de login).
-# Sin esto Brush usa su prompt por defecto (-brush-<version>$); antes el
-# prompt "coli$" venia de la variable PS1 del entorno del servicio.
+# Login profile for coli (read by Brush as the login shell).
+# Without this Brush uses its default prompt (-brush-<version>$); before
+# the "coli$" prompt came from the PS1 variable in the service environment.
 export PS1='\u@\h:\w\$ '

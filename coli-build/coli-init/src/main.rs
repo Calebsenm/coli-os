@@ -1,14 +1,14 @@
-//! coli-init - PID 1 provisional de ColiOS (track R, kernel hk).
+//! coli-init - provisional PID 1 for ColiOS (track R, kernel hk).
 //!
-//! Responsabilidades (DESIGN.md seccion 4):
-//! 1. Anunciar el arranque en consola: "coli-init: start".
-//! 2. Montar proc/sysfs/devtmpfs/tmpfs(run); avisar si algo falla, sin morir.
-//! 3. Si existe /bin/horust, exec: Horust pasa a ser PID 1 (mismo proceso).
-//! 4. Si Horust no existe/no ejecuta, abrir shell de rescate (/bin/sh).
-//! 5. No salir nunca sin shell: un PID 1 que termina dispara kernel panic.
+//! Responsibilities (DESIGN.md section 4):
+//! 1. Announce the startup on console: "coli-init: start".
+//! 2. Mount proc/sysfs/devtmpfs/tmpfs(run); warn if something fails, without dying.
+//! 3. If /bin/horust exists, exec: Horust becomes PID 1 (same process).
+//! 4. If Horust does not exist/does not execute, open a rescue shell (/bin/sh).
+//! 5. Never exit without a shell: a PID 1 that terminates triggers a kernel panic.
 //!
-//! hk selecciona este binario con `rdinit=/bin/coli-init`; si exec falla,
-//! hk cae a /bin/init (boot_tester) automaticamente (hk main.rs run_init).
+//! hk selects this binary with `rdinit=/bin/coli-init`; if exec fails,
+//! hk falls back to /bin/init (boot_tester) automatically (hk main.rs run_init).
 
 use std::ffi::CString;
 use std::io::{self, Write};
@@ -28,7 +28,7 @@ fn log_err(msg: &str) {
     let _ = io::stderr().flush();
 }
 
-fn mount(source: &str, target: &str, fstype: &str, data: &str) {
+fn mount(source: &str, target: &str, fstype: &str, data: &str) -> bool {
     let c_source = CString::new(source).unwrap_or_default();
     let c_target = CString::new(target).unwrap_or_default();
     let c_fstype = CString::new(fstype).unwrap_or_default();
@@ -44,18 +44,168 @@ fn mount(source: &str, target: &str, fstype: &str, data: &str) {
     };
     if rc == 0 {
         log(&format!("mounted {fstype} on {target}"));
+        true
     } else {
-        // EBUSY/EINVAL si el kernel ya lo monto: avisar y seguir.
+        // EBUSY/EINVAL if the kernel already has it mounted: warn and continue.
         log_err(&format!(
             "could not mount {fstype} on {target}: {}",
             io::Error::last_os_error()
         ));
+        false
     }
+}
+
+/// Load only what the installed root needs to appear and
+/// mount (the .ko files from hk are already in the initramfs). Red
+/// and USB are loaded later, already with the root mounted: enumerating
+/// them here interrupts the boot for several minutes under TCG
+/// (xHCI/USB probing is slow).
+fn load_modules() {
+    for module in ["ahci", "nvme", "ext4", "virtio_blk"] {
+        match Command::new("/sbin/modprobe").arg("-q").arg(module).status() {
+            Ok(st) if st.success() => log(&format!("module {module}: ok")),
+            Ok(st) => log_err(&format!("module {module}: rc {st} (continues)")),
+            Err(e) => log_err(&format!("module {module}: could not execute modprobe: {e}")),
+        }
+    }
+}
+
+/// Search for the installed root partition by its label (COLIROOT),
+/// without fixed paths: serves SATA (/dev/sda2) and NVMe
+/// (/dev/nvme0n1p2). Does not depend on busybox's `blkid` (its -L
+/// does not traverse USB disks well): reads the ext4 superblock label
+/// directly. Waits a few seconds for the disk to appear (async drivers).
+fn find_root_device() -> Option<String> {
+    use std::collections::BTreeMap;
+    use std::io::{Read, Seek, SeekFrom};
+    for attempt in 0..50 {
+        let debug = attempt == 0;
+        let Ok(blocks) = std::fs::read_dir("/sys/block") else {
+            thread::sleep(Duration::from_millis(200));
+            continue;
+        };
+        // Candidates: partitions at a single level (/sys/block/sda2)
+        // and nested under the disk (/sys/block/sda/sda2), as exposed
+        // by hk's sysfs. Name -> sysfs path.
+        let mut candidates: BTreeMap<String, String> = BTreeMap::new();
+        for entry in blocks.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if entry.path().join("partition").exists() {
+                candidates.insert(name.clone(), entry.path().to_string_lossy().into_owned());
+            }
+            if let Ok(parts) = std::fs::read_dir(entry.path()) {
+                for part in parts.flatten() {
+                    if part.path().join("partition").exists() {
+                        candidates.insert(
+                            part.file_name().to_string_lossy().into_owned(),
+                            part.path().to_string_lossy().into_owned(),
+                        );
+                    }
+                }
+            }
+        }
+        if debug {
+            log(&format!(
+                "scan candidates: {}",
+                candidates.keys().cloned().collect::<Vec<_>>().join(",")
+            ));
+        }
+        for (name, syspath) in &candidates {
+            let dev = format!("/dev/{name}");
+            // If devtmpfs did not create the node, create it from
+            // major:minor in sysfs (what udev would do), before opening.
+            if !Path::new(&dev).exists() {
+                if let Ok(mm) = std::fs::read_to_string(format!("{syspath}/dev")) {
+                    let mut it = mm.trim().split(':');
+                    if let (Some(maj), Some(min)) = (it.next(), it.next()) {
+                        if let (Ok(maj), Ok(min)) = (maj.parse::<u32>(), min.parse::<u32>()) {
+                            // SAFETY: mknod with mode S_IFBLK and a valid
+                            // device read from sysfs; if it already exists, it is ignored.
+                            let rc = unsafe {
+                                libc::mknod(
+                                    CString::new(dev.clone())
+                                        .unwrap_or_default()
+                                        .as_ptr(),
+                                    libc::S_IFBLK | 0o600,
+                                    libc::makedev(maj, min),
+                                )
+                            };
+                            if debug {
+                                log(&format!("scan mknod {dev} {maj}:{min} rc={rc}"));
+                            }
+                        }
+                    }
+                }
+            }
+            let Ok(mut f) = std::fs::File::open(&dev) else {
+                if debug {
+                    log(&format!("scan {dev}: cannot open"));
+                }
+                continue;
+            };
+            // ext4 superblock: magic at offset 1024+56, label at 1024+120.
+            let mut magic = [0u8; 2];
+            let mut label = [0u8; 16];
+            if f.seek(SeekFrom::Start(1024 + 56)).is_err()
+                || f.read_exact(&mut magic).is_err()
+                || magic != [0x53, 0xEF]
+            {
+                if debug {
+                    log(&format!("scan {dev}: no ext magic ({:02x}{:02x})", magic[0], magic[1]));
+                }
+                continue;
+            }
+            if f.seek(SeekFrom::Start(1024 + 120)).is_err()
+                || f.read_exact(&mut label).is_err()
+            {
+                continue;
+            }
+            let label = String::from_utf8_lossy(&label);
+            let label = label.trim_end_matches('\0').trim();
+            log(&format!("scan {dev} label={label}"));
+            if label == "COLIROOT" {
+                return Some(dev.clone());
+            }
+        }
+        thread::sleep(Duration::from_millis(200));
+    }
+    None
+}
+
+/// If there is a readable installed root, switch to it with
+/// switch_root and Horust becomes PID 1 from the disk. If not (live
+/// ISO), returns false and the flow continues from the initramfs as before.
+fn switch_to_installed_root() -> bool {
+    let Some(dev) = find_root_device() else {
+        log("root COLIROOT not found (live mode, continues in RAM)");
+        return false;
+    };
+    if std::fs::create_dir_all("/newroot").is_err() {
+        log_err("could not create /newroot");
+        return false;
+    }
+    // Installed root on rw: real persistence (files that survive).
+    if !mount(&dev, "/newroot", "ext4", "") {
+        log_err(&format!("{dev} not mounted as ext4; continues in RAM"));
+        return false;
+    }
+    // In the installed root, Horust lives in /bin/horust (same stage).
+    if !Path::new("/newroot/bin/horust").exists() {
+        log_err("the installed root does not have /bin/horust; continues in RAM");
+        return false;
+    }
+    log(&format!("switch_root -> {dev} (Horust from disk)"));
+    let err = Command::new("/sbin/switch_root")
+        .arg("/newroot")
+        .arg("/bin/horust")
+        .exec();
+    log_err(&format!("switch_root returned: {err}"));
+    false
 }
 
 fn main() {
     log("start");
-    // Hostname por defecto: /etc/hostname si existe; si no, "coli".
+    // Default hostname: /etc/hostname if it exists; otherwise "coli".
     let hostname = std::fs::read_to_string("/etc/hostname")
         .ok()
         .and_then(|s| s.lines().next().map(|s| s.trim().to_string()))
@@ -67,7 +217,7 @@ fn main() {
             log(&format!("hostname: {hostname}"));
         } else {
             log_err(&format!(
-                "sethostname({hostname}) fallo: {}",
+                "sethostname({hostname}) failed: {}",
                 io::Error::last_os_error()
             ));
         }
@@ -83,9 +233,10 @@ fn main() {
             log_err(&format!("mkdir {dir}: {e}"));
         }
     }
-    // Horust busca su UDS en /var/run/horust por defecto; /var/run -> /run si
-    // el rootfs aun no trae ese directorio (si ya existe como directorio real,
-    // se respeta y Horust usa esa ruta igualmente).
+    // Horust looks for its UDS in /var/run/horust by default; /var/run
+    // -> /run if the rootfs does not yet have that directory (if it
+    // already exists as a real directory, it is respected and Horust
+    // uses that path likewise).
     match std::os::unix::fs::symlink("/run", "/var/run") {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
@@ -103,19 +254,23 @@ fn main() {
         }
     }
 
+    // Installed root (disk) if it exists; otherwise live mode in RAM.
+    load_modules();
+    let _ = switch_to_installed_root();
+
     loop {
         if Path::new("/bin/horust").exists() {
-            log("exec /bin/horust (Horust pasa a PID 1)");
+            log("exec /bin/horust (Horust becomes PID 1)");
             let err = Command::new("/bin/horust").exec();
-            log_err(&format!("exec /bin/horust regreso: {err}"));
-            // Si exec volvio, Horust no pudo siquiera cargar: no insistir en bucle cerrado.
+            log_err(&format!("exec /bin/horust returned: {err}"));
+            // If exec returned, Horust could not even load: do not insist on a closed loop.
             thread::sleep(Duration::from_secs(1));
         }
 
-        log("abriendo shell de rescate /bin/sh");
+        log("opening rescue shell /bin/sh");
         match Command::new("/bin/sh").arg("-i").status() {
-            Ok(status) => log_err(&format!("shell de rescate termino: {status}")),
-            Err(e) => log_err(&format!("no se pudo lanzar /bin/sh: {e}")),
+            Ok(status) => log_err(&format!("rescue shell terminated: {status}")),
+            Err(e) => log_err(&format!("could not launch /bin/sh: {e}")),
         }
         thread::sleep(Duration::from_secs(1));
     }

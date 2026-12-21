@@ -1,6 +1,6 @@
-# login.defs minimo para el login de consola de ColiOS.
-# LOGIN_TIMEOUT 0 desactiva el watchdog de uu_login: sus 60s por defecto
-# no se cancelan tras lanzar la shell como hijo y cerrarian la sesion.
+# Minimal login.defs for ColiOS console login.
+# LOGIN_TIMEOUT 0 disables uu_login's watchdog: its default 60s
+# is not canceled after launching the shell as a child and would close the session.
 LOGIN_TIMEOUT 0
 LOGIN_RETRIES 3
 FAIL_DELAY 2

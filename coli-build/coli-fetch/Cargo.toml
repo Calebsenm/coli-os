@@ -2,7 +2,7 @@
 name = "coli-fetch"
 version = "0.1.0"
 edition = "2021"
-description = "Muestra la identidad basica de ColiOS leyendo /etc/os-release y /proc, con respaldo en uname/sysinfo/CPUID para kernels sin /proc completo (hk)"
+description = "Shows basic ColiOS identity by reading /etc/os-release and /proc, with fallback to uname/sysinfo/CPUID for kernels without a full /proc (hk)"
 license = "MIT"
 
 [[bin]]

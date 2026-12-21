@@ -1,26 +1,26 @@
-# Clones externos (se clonan por pines con el script 01)
+# External clones (cloned via pins with the 01 script)
 /repos/
 
-# Artefactos de compilacion y pruebas
+# Build artifacts and tests
 /coli-build/work/
 *.iso
 *.log
 
-# Secretos y configuracion local (nunca subir)
+# Secrets and local configuration (never upload)
 .env
 *.pem
 *.key
 id_rsa*
 id_ed25519*
 
-# Archivos locales de trabajo / utilidades de una sola vez
+# Local work files / one-time utilities
 /apply_logo.py
 /colorize.py
 /check-syntax.ps1
 /coli-colored.txt
-/preview-coli-info*.html
-/monitor-*.ps1
 /watch-serial.ps1
 /ia.md
 /AGENTS.md
 /colios-packages-idea.md
+/lista-distro.md
+/ideas

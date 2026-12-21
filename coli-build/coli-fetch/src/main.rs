@@ -1,8 +1,8 @@
-//! coli-info: ficha basica de ColiOS.
-//! Lee /etc/os-release y /proc/sys/kernel/*, /proc/meminfo, /proc/uptime.
-//! Donde /proc esta incompleto (hk aun no expone sys/kernel/*, cpuinfo ni
-//! uptime), usa como respaldo uname(2) para host/kernel, sysinfo(2) para
-//! uptime y CPUID para la marca de CPU.
+//! coli-info: basic info about ColiOS.
+//! Reads /etc/os-release and /proc/sys/kernel/*, /proc/meminfo, /proc/uptime.
+//! Where /proc is incomplete (hk does not yet expose sys/kernel/*,
+//! cpuinfo nor uptime), uses uname(2) as fallback for host/kernel,
+//! sysinfo(2) for uptime and CPUID for the CPU brand.
 
 use std::collections::HashMap;
 use std::env;
@@ -14,7 +14,7 @@ fn read_trim(path: &str) -> Option<String> {
     if s.is_empty() { None } else { Some(s) }
 }
 
-/// Datos de uname(2): respaldo cuando no existen /proc/sys/kernel/*.
+/// uname(2) data: fallback when /proc/sys/kernel/* are missing.
 struct UnameInfo {
     sysname: String,
     nodename: String,
@@ -24,8 +24,8 @@ struct UnameInfo {
 }
 
 fn c_string_field<const N: usize>(field: &[libc::c_char; N]) -> String {
-    // SAFETY: el campo de utsname es un arreglo C terminado en NUL
-    // (o llenado por completo); el puntero apunta a esa memoria valida.
+    // SAFETY: the utsname field is a C array terminated by NUL
+    // (or fully initialized); the pointer points to that valid memory.
     unsafe { std::ffi::CStr::from_ptr(field.as_ptr()) }
         .to_string_lossy()
         .trim()
@@ -34,7 +34,7 @@ fn c_string_field<const N: usize>(field: &[libc::c_char; N]) -> String {
 
 fn uname_info() -> Option<UnameInfo> {
     let mut uts: libc::utsname = unsafe { std::mem::zeroed() };
-    // SAFETY: uts es memoria valida para que el kernel escriba la struct.
+    // SAFETY: uts is valid memory for the kernel to write the struct.
     if unsafe { libc::uname(&mut uts) } != 0 {
         return None;
     }
@@ -49,7 +49,7 @@ fn uname_info() -> Option<UnameInfo> {
 
 fn sysinfo_uptime_secs() -> Option<u64> {
     let mut info: libc::sysinfo = unsafe { std::mem::zeroed() };
-    // SAFETY: info es memoria valida; sysinfo(2) la llena si tiene exito.
+    // SAFETY: info is valid memory; sysinfo(2) fills it on success.
     let rc = unsafe { libc::syscall(libc::SYS_sysinfo, &mut info as *mut libc::sysinfo) };
     if rc != 0 || info.uptime < 0 {
         return None;
@@ -57,13 +57,13 @@ fn sysinfo_uptime_secs() -> Option<u64> {
     Some(info.uptime as u64)
 }
 
-/// Marca comercial de la CPU via CPUID (hojas 0x80000002..=4), para cuando
-/// no existe /proc/cpuinfo.
+/// CPU commercial brand via CPUID (leafs 0x80000002..=4), when
+/// /proc/cpuinfo does not exist.
 #[cfg(target_arch = "x86_64")]
 fn cpuid_brand() -> Option<String> {
     use std::arch::x86_64::__cpuid_count;
-    // SAFETY: CPUID solo lee registros; las hojas de la marca estan
-    // definidas por la arquitectura en x86_64.
+    // SAFETY: CPUID only reads registers; the brand leafs are defined
+    // by the architecture in x86_64.
     unsafe {
         if __cpuid_count(0x8000_0000, 0).eax < 0x8000_0004 {
             return None;
@@ -216,10 +216,10 @@ fn main() {
     let shell = env::var("SHELL")
         .ok()
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "shell de sesion".to_string());
+        .unwrap_or_else(|| "login shell".to_string());
 
-    // Paleta de la ilustracion de referencia: cian/turquesa -> violeta -> magenta -> azul.
-    // Se desactivan con NO_COLOR o TERM=dumb.
+    // Reference illustration palette: cyan/turquoise -> violet -> magenta -> blue.
+    // Disabled via NO_COLOR or TERM=dumb.
     let color = env::var_os("NO_COLOR").is_none()
         && env::var("TERM").map(|t| t != "dumb").unwrap_or(true);
     let paint = |code: &str, text: &str| -> String {
@@ -259,9 +259,9 @@ fn main() {
          :=+=:+*=.++.:.                                                    
       .==:  :+-  --                                                        
            :.   .                                                          "##;
-    // True Color por zonas anatómicas con degradados (geometría intacta):
-    // alas turquesa/cian, cuerpo lila->violeta, cabeza violeta, garganta
-    // morado->magenta, pico azul con acento dorado y cola violeta->azul.
+    // True Color by anatomical zones with gradients (geometry intact):
+    // wings turquoise/cyan, body lilac->violet, head violet, throat
+    // purple->magenta, peak blue with golden accent and tail violet->blue.
     fn mix(a: (u8, u8, u8), b: (u8, u8, u8), t: f32) -> (u8, u8, u8) {
         let t = t.clamp(0.0, 1.0);
         (
@@ -284,16 +284,16 @@ fn main() {
         const DORADO: (u8, u8, u8) = (255, 205, 90);
         let rf = row as f32;
         let cf = col as f32;
-        // Zonas anatómicas sobre la geometría exacta (filas 0-27, cols 0-74):
-        // - ala lejana: cluster superior derecho (filas 0-7, col>=32)
-        // - ala principal: masa superior izquierda hasta su borde diagonal
-        // - cabeza: derecha del cuerpo (filas 8-14, col>=36), garganta chica
-        //   magenta debajo (filas 12-15, col 40-46)
-        // - pico: desde col 47 (filas 9-10) / col 44 (11-14), punta dorada
-        // - cuerpo: lila->violeta (filas 9-21); parche turquesa filas 19-21
-        // - cola: violeta->azul desde la fila 22
+        // Anatomical zones over the exact geometry (rows 0-27, cols 0-74):
+        // - far wing: upper-right cluster (rows 0-7, col>=32)
+        // - main wing: upper-left mass up to its diagonal edge
+        // - head: right part of the body (rows 8-14, col>=36), small throat
+        //   purple below (rows 12-15, col 40-46)
+        // - peak: from col 47 (rows 9-10) / col 44 (11-14), golden tip
+        // - body: lilac->violet (rows 9-21); turquoise patch rows 19-21
+        // - tail: violet->blue from row 22
         let rgb = if row == 8 && col == 38 {
-            (255, 255, 255) // ojo: '=' existente sobre la base del pico, en blanco
+            (255, 255, 255) // eye: '=' existing on the base of the peak, in white
         } else if (row == 9 && col >= 46)
             || (row == 10 && col >= 43)
             || ((11..=12).contains(&row) && col >= 45)
@@ -301,28 +301,28 @@ fn main() {
             || (row == 14 && col >= 70)
         {
             if col >= 70 {
-                DORADO // acento dorado en la punta del pico
+                DORADO // golden accent on the tip of the peak
             } else {
                 mix(AZUL, (120, 200, 255), (cf - 44.0) / 26.0)
             }
         } else if row <= 7 && col >= 32 {
-            mix(CYAN, TURQ, rf / 7.0) // ala lejana: cian -> turquesa
+            mix(CYAN, TURQ, rf / 7.0) // far wing: cyan -> turquoise
         } else if (12..=15).contains(&row) && (40..47).contains(&col) {
-            mix(MORADO, MAGENTA, (rf - 12.0) / 3.0) // garganta chica
+            mix(MORADO, MAGENTA, (rf - 12.0) / 3.0) // small throat
         } else if (8..=14).contains(&row) && col >= 36 {
-            mix(VIOLETA, MORADO, (cf - 36.0) / 11.0) // cabeza
+            mix(VIOLETA, MORADO, (cf - 36.0) / 11.0) // head
         } else if (19..=21).contains(&row) && (20..30).contains(&col) {
-            mix(TURQ, CYAN, cf / 30.0) // parche turquesa sobre la cola
+            mix(TURQ, CYAN, cf / 30.0) // turquoise patch on the tail
         } else if row >= 22 {
-            mix(VIOLETA, AZUL, (rf - 22.0) / 5.0) // cola violeta -> azul
+            mix(VIOLETA, AZUL, (rf - 22.0) / 5.0) // tail violet -> blue
         } else if row <= 8 || (row <= 12 && col <= 20 + (row - 9) * 4) {
             if row <= 1 {
-                mix(VIOLETA, TURQ, cf / 24.0) // borde superior del ala principal
+                mix(VIOLETA, TURQ, cf / 24.0) // top edge of the main wing
             } else {
-                mix(TURQ, CYAN, (cf + rf) / 44.0) // ala principal por diagonal
+                mix(TURQ, CYAN, (cf + rf) / 44.0) // main wing by diagonal
             }
         } else {
-            mix(LILA, VIOLETA, (rf - 9.0) / 12.0) // espalda, pecho y cuerpo
+            mix(LILA, VIOLETA, (rf - 9.0) / 12.0) // back, chest and body
         };
         ramp(rgb)
     };

@@ -2,7 +2,7 @@
 name = "coli-init"
 version = "0.1.0"
 edition = "2021"
-description = "PID 1 provisional de ColiOS (track R): monta /proc /sys /dev /run y cede a Horust o a shell de rescate"
+description = "Temporary ColiOS PID 1 (track R): mounts /proc /sys /dev /run and hands off to Horust or to a rescue shell"
 license = "MIT"
 
 [[bin]]
