@@ -17,7 +17,7 @@ Coli refers to colibri
 - Live ISO: everything lives in RAM; it is wiped on shutdown.
 - Disk image (`coli-disk.img`): `coli-init` finds the `COLIROOT`
   partition, switch_roots to it and Horust runs from disk
-  (verified in QEMU on 2026-12-21; persistence across reboot pending).
+  (verified in QEMU on 2026-12-21, including persistence across reboot).
 
 
 ## How to try it
