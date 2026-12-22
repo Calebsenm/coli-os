@@ -5,7 +5,25 @@ An experimental operating system, made in Rust, designed for servers.
 The idea is simple: join open source projects under the same OS. 
 Coli refers to colibri
 
-![Colibrí Logo](logo.png)
+```
+:::...                              .
+ .::::::..                         ::.
+  .:::::-:::-:                    :::.     coli@coli
+    :::::::--::--.               .::::.    ---------
+    .:::--:::::-----:           .::::::    OS:     ColiOS 0.1.0 (Track R) 0.1.0-track-r x86_64
+     .::::::---:::=--=+:        .:::::--   Kernel: Linux 6.12.0-hk #1 SMP
+       .::::::::--::====+=.    .::::-:-+   Uptime: 2m 41s
+       ..::::::::::--=====+=:  .:::::-=+.  Init:   Horust
+         .:::::::------=====++-.::::-==+:  Shell:  Brush
+           ..:::::::::-========++-:-====-  Utils:  uutils
+            .::::::::::--========++=====   RAM:    94 / 494 MiB
+              ':::::::---========+++==='   CPU:    QEMU TCG CPU version 2.5+
+                ':::::::-==========-'
+                  '-::::::-=====--'
+                     '--------''
+
+```
+
 
 
 

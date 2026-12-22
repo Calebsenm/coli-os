@@ -113,7 +113,7 @@ fn first_value_after(path: &str, prefix: &str) -> Option<String> {
     let text = fs::read_to_string(path).ok()?;
     for line in text.lines() {
         if let Some(rest) = line.strip_prefix(prefix) {
-            let value = rest.trim().to_string();
+            let value = rest.trim().trim_start_matches(':').trim().to_string();
             if !value.is_empty() {
                 return Some(value);
             }
@@ -151,6 +151,63 @@ fn format_uptime() -> String {
     }
 }
 
+/// ColiOS mark: the colibri in flight (15 rows, plain ASCII).
+const LOGO: &str = r":::...                              .
+ .::::::..                         ::.
+  .:::::-:::-:                    :::.
+    :::::::--::--.               .::::.
+    .:::--:::::-----:           .::::::
+     .::::::---:::=--=+:        .:::::--
+       .::::::::--::====+=.    .::::-:-+
+       ..::::::::::--=====+=:  .:::::-=+.
+         .:::::::------=====++-.::::-==+:
+           ..:::::::::-========++-:-====-
+            .::::::::::--========++=====
+              ':::::::---========+++==='
+                ':::::::-==========-'
+                  '-::::::-=====--'
+                     '--------''";
+
+/// RGB of each logo character (palette of the reference drawing):
+/// teal outline, cyan wing lines, greens for the bright edge.
+fn logo_rgb(ch: char) -> Option<(u8, u8, u8)> {
+    match ch {
+        '.' | '\'' => Some((0x2a, 0x7f, 0x8f)),
+        ':' => Some((0x34, 0xb7, 0xc9)),
+        '-' => Some((0x5f, 0xe0, 0xe8)),
+        '=' => Some((0x4f, 0xd0, 0x7a)),
+        '+' => Some((0xa6, 0xf0, 0x7a)),
+        _ => None,
+    }
+}
+
+/// Color one logo line with 24-bit ANSI colors, switching only when the
+/// character's color changes; anything else stays plain.
+fn paint_logo(line: &str, color: bool) -> String {
+    if !color {
+        return line.to_string();
+    }
+    let mut out = String::new();
+    let mut current: Option<(u8, u8, u8)> = None;
+    for ch in line.chars() {
+        let rgb = logo_rgb(ch);
+        if rgb != current {
+            if current.is_some() {
+                out.push_str("\u{1b}[0m");
+            }
+            if let Some((r, g, b)) = rgb {
+                out.push_str(&format!("\u{1b}[38;2;{r};{g};{b}m"));
+            }
+            current = rgb;
+        }
+        out.push(ch);
+    }
+    if current.is_some() {
+        out.push_str("\u{1b}[0m");
+    }
+    out
+}
+
 fn main() {
     let os = parse_os_release();
     let pretty = os
@@ -158,7 +215,6 @@ fn main() {
         .or_else(|| os.get("NAME"))
         .cloned()
         .unwrap_or_else(|| "ColiOS".to_string());
-    let vendor = os.get("VENDOR_NAME").cloned();
     let version = os.get("VERSION_ID").cloned().unwrap_or_default();
 
     let uts = uname_info();
@@ -217,153 +273,91 @@ fn main() {
         .ok()
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "login shell".to_string());
+    let machine = uts
+        .as_ref()
+        .map(|u| u.machine.clone())
+        .filter(|s| !s.is_empty());
 
-    // Reference illustration palette: cyan/turquoise -> violet -> magenta -> blue.
-    // Disabled via NO_COLOR or TERM=dumb.
+    // Terminal colors: disabled via NO_COLOR or TERM=dumb.
     let color = env::var_os("NO_COLOR").is_none()
         && env::var("TERM").map(|t| t != "dumb").unwrap_or(true);
-    let paint = |code: &str, text: &str| -> String {
+    let paint = |rgb: (u8, u8, u8), text: &str| -> String {
         if color {
-            format!("\u{1b}[{code}m{text}\u{1b}[0m")
+            format!(
+                "\u{1b}[38;2;{};{};{}m{text}\u{1b}[0m",
+                rgb.0, rgb.1, rgb.2
+            )
         } else {
             text.to_string()
         }
     };
-    let label = |text: &str| paint("1;36", text);
-
-    let logo = r##":::...                              .                                      
- .::::::..                         ::.                                     
-  .:::::-:::-:                    :::.                                     
-    :::::::--::--.               .::::.                                    
-    .:::--:::::-----:           .::::::                                    
-     .::::::---:::=--=+:        .:::::--                                   
-       .::::::::--::====+=.    .::::-:-+                                   
-       ..::::::::::--=====+=:  .:::::-=+.                                  
-         .:::::::------=====++-.::::-==+:       -+:                          
-           ..:::::::::-========++-:-====-     -+++++++:                    
-            .::::::::::--========++=====-  .=+++++++++++:                  
-             ...:::::::---========+++====---=+++*******++=:.               
-               .::::::::::-==========--------=*********+::::-==-:          
-                  ..::::::::-=========------=**++++-.             .==:     
-                   .:::::-::::-========-----++++=.                     :-. 
-                      .::::::-::--====------=++-                           
-                          .::::--------------=:                            
-                         :-------------------                              
-                       :-------------------.                               
-                     .-----------------::                                  
-                    :--------------:..                                     
-                  :-----=.......                                           
-                .----+**+                                                  
-              :==++****+.                                                  
-           .-=+**++*+=+:                                                   
-         :=+=:+*=.++.:.                                                    
-      .==:  :+-  --                                                        
-           :.   .                                                          "##;
-    // True Color by anatomical zones with gradients (geometry intact):
-    // wings turquoise/cyan, body lilac->violet, head violet, throat
-    // purple->magenta, peak blue with golden accent and tail violet->blue.
-    fn mix(a: (u8, u8, u8), b: (u8, u8, u8), t: f32) -> (u8, u8, u8) {
-        let t = t.clamp(0.0, 1.0);
-        (
-            (a.0 as f32 + (b.0 as f32 - a.0 as f32) * t).round() as u8,
-            (a.1 as f32 + (b.1 as f32 - a.1 as f32) * t).round() as u8,
-            (a.2 as f32 + (b.2 as f32 - a.2 as f32) * t).round() as u8,
+    let row = |name: &str, value: &str| -> String {
+        format!(
+            "{}{value}",
+            paint((0x5f, 0xe0, 0xe8), &format!("{:<8}", format!("{name}:")))
         )
-    }
-    fn ramp(rgb: (u8, u8, u8)) -> String {
-        format!("38;2;{};{};{}", rgb.0, rgb.1, rgb.2)
-    }
-    let logo_color = |row: usize, col: usize| -> String {
-        const TURQ: (u8, u8, u8) = (65, 215, 220);
-        const CYAN: (u8, u8, u8) = (75, 225, 240);
-        const AZUL: (u8, u8, u8) = (50, 125, 230);
-        const VIOLETA: (u8, u8, u8) = (145, 75, 220);
-        const MORADO: (u8, u8, u8) = (110, 55, 190);
-        const LILA: (u8, u8, u8) = (175, 145, 225);
-        const MAGENTA: (u8, u8, u8) = (200, 80, 220);
-        const DORADO: (u8, u8, u8) = (255, 205, 90);
-        let rf = row as f32;
-        let cf = col as f32;
-        // Anatomical zones over the exact geometry (rows 0-27, cols 0-74):
-        // - far wing: upper-right cluster (rows 0-7, col>=32)
-        // - main wing: upper-left mass up to its diagonal edge
-        // - head: right part of the body (rows 8-14, col>=36), small throat
-        //   purple below (rows 12-15, col 40-46)
-        // - peak: from col 47 (rows 9-10) / col 44 (11-14), golden tip
-        // - body: lilac->violet (rows 9-21); turquoise patch rows 19-21
-        // - tail: violet->blue from row 22
-        let rgb = if row == 8 && col == 38 {
-            (255, 255, 255) // eye: '=' existing on the base of the peak, in white
-        } else if (row == 9 && col >= 46)
-            || (row == 10 && col >= 43)
-            || ((11..=12).contains(&row) && col >= 45)
-            || (row == 13 && col >= 66)
-            || (row == 14 && col >= 70)
-        {
-            if col >= 70 {
-                DORADO // golden accent on the tip of the peak
-            } else {
-                mix(AZUL, (120, 200, 255), (cf - 44.0) / 26.0)
-            }
-        } else if row <= 7 && col >= 32 {
-            mix(CYAN, TURQ, rf / 7.0) // far wing: cyan -> turquoise
-        } else if (12..=15).contains(&row) && (40..47).contains(&col) {
-            mix(MORADO, MAGENTA, (rf - 12.0) / 3.0) // small throat
-        } else if (8..=14).contains(&row) && col >= 36 {
-            mix(VIOLETA, MORADO, (cf - 36.0) / 11.0) // head
-        } else if (19..=21).contains(&row) && (20..30).contains(&col) {
-            mix(TURQ, CYAN, cf / 30.0) // turquoise patch on the tail
-        } else if row >= 22 {
-            mix(VIOLETA, AZUL, (rf - 22.0) / 5.0) // tail violet -> blue
-        } else if row <= 8 || (row <= 12 && col <= 20 + (row - 9) * 4) {
-            if row <= 1 {
-                mix(VIOLETA, TURQ, cf / 24.0) // top edge of the main wing
-            } else {
-                mix(TURQ, CYAN, (cf + rf) / 44.0) // main wing by diagonal
-            }
-        } else {
-            mix(LILA, VIOLETA, (rf - 9.0) / 12.0) // back, chest and body
-        };
-        ramp(rgb)
     };
-    for (row, line) in logo.lines().enumerate() {
-        let mut out = String::new();
-        for (col, ch) in line.chars().enumerate() {
-            if ch == ' ' {
-                out.push(ch);
-            } else {
-                out.push_str(&paint(&logo_color(row, col), &ch.to_string()));
-            }
+
+    let user = env::var("USER")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "coli".to_string());
+    let shell_name = {
+        let base = std::path::Path::new(&shell)
+            .file_name()
+            .map(|f| f.to_string_lossy().into_owned())
+            .unwrap_or_else(|| shell.clone());
+        let mut chars = base.chars();
+        match chars.next() {
+            Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+            None => base,
         }
-        println!("{out}");
-    }
-    println!();
-    let title = if version.is_empty() {
-        pretty.clone()
-    } else {
-        format!("{pretty} ({version})")
     };
-    println!("{}", paint("1;95", &title));
-    if let Some(vendor) = vendor {
-        println!("{} {vendor}", label("Vendor:"));
+
+    let mut info: Vec<String> = vec![String::new(), String::new()];
+    let mut os_text = pretty.clone();
+    if !version.is_empty() && !pretty.contains(&version) {
+        os_text.push(' ');
+        os_text.push_str(&version);
     }
-    println!("{} {host}", label("Host:"));
-    println!(
-        "{} {}",
-        label("Kernel:"),
-        if kernel.is_empty() { "unknown".to_string() } else { kernel }
-    );
-    println!("{} {}", label("Uptime:"), format_uptime());
-    println!("{} {shell}", label("Shell:"));
-    println!("{} {cpu}", label("CPU:"));
+    if let Some(m) = &machine {
+        os_text.push(' ');
+        os_text.push_str(m);
+    }
+    info.push(paint((0xa6, 0xf0, 0x7a), &format!("{user}@{host}")));
+    info.push("-".repeat(user.len() + 1 + host.len()));
+    info.push(row("OS", &os_text));
+    info.push(row(
+        "Kernel",
+        if kernel.is_empty() {
+            "unknown"
+        } else {
+            kernel.as_str()
+        },
+    ));
+    info.push(row("Uptime", &format_uptime()));
+    info.push(row("Init", "Horust"));
+    info.push(row("Shell", &shell_name));
+    info.push(row("Utils", "uutils"));
     match (mem_total, mem_avail) {
-        (Some(t), Some(a)) => println!(
-            "{} {} / {} available",
-            label("Memory:"),
-            kib_to_mib(a),
-            kib_to_mib(t)
-        ),
-        (Some(t), None) => println!("{} {}", label("Memory:"), kib_to_mib(t)),
-        _ => println!("{} unknown", label("Memory:")),
+        (Some(t), Some(a)) => info.push(row(
+            "RAM",
+            &format!("{} / {} MiB", (t - a.min(t)) / 1024, t / 1024),
+        )),
+        (Some(t), None) => info.push(row("RAM", &kib_to_mib(t))),
+        _ => info.push(row("RAM", "unknown")),
+    }
+    info.push(row("CPU", &cpu));
+
+    // Logo on the left, info on the right, like a fetch tool.
+    let art: Vec<&str> = LOGO.lines().collect();
+    for i in 0..art.len().max(info.len()) {
+        let left = art.get(i).copied().unwrap_or("");
+        let padded = format!("{left:<43}");
+        let left = paint_logo(&padded, color);
+        match info.get(i) {
+            Some(right) => println!("{left}{right}"),
+            None => println!("{left}"),
+        }
     }
 }
