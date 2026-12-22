@@ -32,7 +32,9 @@ multiboot2 /boot/kernel console=ttyS0 root=/dev/ram0 [extras]
     root=/dev/ram0: the initial root is the RAM disk of the initramfs.
                     On the disk image, coli-init loads ahci/nvme/ext4,
                     finds the COLIROOT partition by its ext4 label and
-                    switch_roots to it (moving /dev, /proc and /sys).
+                    switch_roots to it (moving /dev, /proc and /sys, and
+                    handing /lib/modules to the new root on a tmpfs so
+                    modprobe keeps working).
                     Without COLIROOT (live ISO) it continues in RAM.
 
 module2 /boot/initramfs.cpio initramfs
@@ -62,12 +64,19 @@ Disk image (coli-disk.img)
 
 2) SERVICE DIRECTIVES - HORUST (etc/horust/services/*.toml)
 ----------------------------------------------------------------
-Apply to 10-coli-heartbeat.toml and 20-console-shell.toml.
+Apply to 10-coli-heartbeat.toml, 20-console-shell.toml and
+30-network.toml.
 
 command = "..."
     Service program. Example: /usr/bin/coli-getty --login /usr/bin/login
     (getty as root -> login/PAM -> /usr/bin/brush as user coli).
     Heartbeat: /bin/sh -c 'echo coli-service-ok; exec sleep infinity'.
+    Network: /bin/sh /usr/lib/coli/network.sh (loads virtio_pci, the
+    transport, and the first NIC driver that matches: virtio_net, e1000,
+    e1000e, r8169; brings eth0 up and
+    keeps a DHCP lease with `udhcpc -f`, whose /etc/udhcpc.sh writes the
+    address, default route and /etc/resolv.conf; -f keeps it in the
+    foreground so Horust can supervise it).
 
 name = "..."
     Service name in logs and in Horust's UDS.

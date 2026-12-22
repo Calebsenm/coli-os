@@ -82,9 +82,12 @@ if [[ -z "$CPU_MODEL" ]]; then
 fi
 
 NET_ARGS=()
+# Same slirp network as hk's tools/qemu-net.sh, plus a TCP echo peer at
+# 10.0.2.100:7 to verify the lease from the guest (`nc 10.0.2.100 7`).
+NET_BASE="user,id=net0,ipv6=off,guestfwd=tcp:10.0.2.100:7-cmd:cat"
 case "${NIC:-virtio}" in
-    virtio) NET_ARGS=(-netdev user,id=net0 -device virtio-net-pci,netdev=net0) ;;
-    e1000)  NET_ARGS=(-netdev user,id=net0 -device e1000,netdev=net0) ;;
+    virtio) NET_ARGS=(-netdev "$NET_BASE" -device virtio-net-pci,disable-legacy=on,netdev=net0) ;;
+    e1000)  NET_ARGS=(-netdev "$NET_BASE" -device e1000,netdev=net0) ;;
     none)   NET_ARGS=() ;;
     *) die "NIC must be virtio|e1000|none" ;;
 esac

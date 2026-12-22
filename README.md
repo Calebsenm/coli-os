@@ -14,6 +14,8 @@ Coli refers to colibri
 - Boots on QEMU: GRUB → kernel `hk` → `coli-init` → Horust.
 - Console login with password: user `coli`, key `coli`.
 - `sudo id` and `sudo -s` work. Your shell is Brush.
+- Network in the live ISO: virtio-net, `eth0` up with DHCP
+  (QEMU slirp gives `10.0.2.15`, gateway `10.0.2.2`).
 - Live ISO: everything lives in RAM; it is wiped on shutdown.
 - Disk image (`coli-disk.img`): `coli-init` finds the `COLIROOT`
   partition, switch_roots to it and Horust runs from disk
@@ -37,6 +39,9 @@ QEMU_SMP=1 ./03-run-qemu.sh --disk-interactive
 ## Notes
 
 - `hk` still has no devpts: use `sudo -s`, not `sudo su`.
+- `hk` under TCG showed two intermittent kernel-side failures: an early
+  GPF in `boot_scheduler` right after enabling interrupts, and an `EIO`
+  creating `/var/run/horust`. Neither reproduced; report upstream if they return.
 - The disk image console is serial only (`ttyS0`): in VirtualBox enable
   the serial port (COM1), or you will not see GRUB or the login.
 - Exact versions of each piece: `coli-build/pins.env`.

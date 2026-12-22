@@ -94,3 +94,14 @@ Password: coli
 
 > Laboratory credentials (public on purpose): `coli` / `coli`,
 > with `sudo` without a password for that user. See limitations in the README.
+
+On the disk image, Horust also starts the network service. After login:
+
+```text
+ip addr show eth0     # 10.0.2.15/24 with QEMU slirp
+ip route              # default via 10.0.2.2
+printf 'hola\n' | nc 10.0.2.100 7   # echo peer of 03 (replies "hola")
+```
+
+All three were observed working in QEMU (virtio, live ISO) on 2026-12-21;
+on the disk image it still depends on the intermittent hk EIO/GPF.

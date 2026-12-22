@@ -82,6 +82,62 @@ fn move_mount(source: &str, target: &str) -> bool {
     }
 }
 
+/// Recursively copy `src` into `dst` (files and directories), preserving
+/// permissions with fs::copy.
+fn copy_tree(src: &Path, dst: &Path) -> io::Result<()> {
+    let meta = std::fs::metadata(src)?;
+    if meta.is_dir() {
+        std::fs::create_dir_all(dst)?;
+        for entry in std::fs::read_dir(src)? {
+            let entry = entry?;
+            copy_tree(&entry.path(), &dst.join(entry.file_name()))?;
+        }
+        Ok(())
+    } else {
+        if let Some(parent) = dst.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::copy(src, dst)?;
+        Ok(())
+    }
+}
+
+/// Give the installed root access to the kernel modules: /lib/modules
+/// only exists in the initramfs. Same handoff as hk's debian/boot.sh
+/// (tmpfs + copy), so modprobe still works after switch_root
+/// (network drivers, firmware, ...).
+fn handoff_modules() {
+    let Ok(entries) = std::fs::read_dir("/lib/modules") else {
+        log_err("no /lib/modules to hand off");
+        return;
+    };
+    let releases: Vec<_> = entries.flatten().map(|e| e.file_name()).collect();
+    if releases.is_empty() {
+        return;
+    }
+    if std::fs::create_dir_all("/newroot/lib/modules").is_err() {
+        log_err("could not create /newroot/lib/modules");
+        return;
+    }
+    if !mount("tmpfs", "/newroot/lib/modules", "tmpfs", "mode=0755") {
+        return;
+    }
+    for rel in releases {
+        let src = Path::new("/lib/modules").join(&rel);
+        let dst = Path::new("/newroot/lib/modules").join(&rel);
+        match copy_tree(&src, &dst) {
+            Ok(()) => log(&format!(
+                "modules handed off: /lib/modules/{}",
+                rel.to_string_lossy()
+            )),
+            Err(e) => log_err(&format!(
+                "could not copy modules {}: {e}",
+                rel.to_string_lossy()
+            )),
+        }
+    }
+}
+
 /// Load only what the installed root needs to appear and
 /// mount (the .ko files from hk are already in the initramfs). Red
 /// and USB are loaded later, already with the root mounted: enumerating
@@ -222,6 +278,8 @@ fn switch_to_installed_root() -> bool {
         return false;
     }
     log(&format!("switch_root -> {dev} (Horust from disk)"));
+    // The installed root must be able to modprobe (network, firmware...).
+    handoff_modules();
     // Hand the virtual filesystems over to the new root: busybox
     // switch_root does not move them, and without /dev the getty cannot
     // open /dev/ttyS0, /dev/tty1 or /dev/console.

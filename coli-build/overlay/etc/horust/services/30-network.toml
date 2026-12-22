@@ -1,0 +1,22 @@
+# Network: load the NIC driver, bring eth0 up and keep a DHCP lease.
+# The lease daemon (udhcpc -f) stays in the foreground, so Horust
+# supervises it and restarts it on failure.
+command = "/bin/sh /usr/lib/coli/network.sh"
+name = "network"
+stdout = "STDOUT"
+stderr = "STDERR"
+user = "root"
+start-delay = "0s"
+
+[restart]
+strategy = "on-failure"
+backoff = "5s"
+attempts = 0
+
+[environment]
+keep-env = false
+re-export = ["PATH"]
+
+[termination]
+signal = "TERM"
+wait = "5s"
