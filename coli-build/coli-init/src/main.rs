@@ -280,6 +280,30 @@ fn switch_to_installed_root() -> bool {
     log(&format!("switch_root -> {dev} (Horust from disk)"));
     // The installed root must be able to modprobe (network, firmware...).
     handoff_modules();
+    // /run must be tmpfs on the installed root too, like in live mode:
+    // Horust creates /var/run/horust at startup and a bare ext4 I/O
+    // error there is fatal to PID 1 (observed EIO under QEMU). The
+    // installed root ships /var/run as a real directory; replace it
+    // with the FHS symlink to /run so that folder lands on the tmpfs
+    // moved below (which already contains horust/).
+    let var_run = Path::new("/newroot/var/run");
+    match std::fs::symlink_metadata(var_run) {
+        Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() => {
+            if std::fs::remove_dir_all(var_run).is_ok()
+                && std::os::unix::fs::symlink("/run", var_run).is_ok()
+            {
+                log("linked /var/run -> /run on new root");
+            } else {
+                log_err("could not link /var/run -> /run on new root (continues)");
+            }
+        }
+        Ok(_) => {}
+        Err(e) => {
+            log_err(&format!(
+                "stat /newroot/var/run failed: {e} (continues; Horust uses /run/horust)"
+            ));
+        }
+    }
     // Hand the virtual filesystems over to the new root: busybox
     // switch_root does not move them, and without /dev the getty cannot
     // open /dev/ttyS0, /dev/tty1 or /dev/console.
@@ -287,12 +311,18 @@ fn switch_to_installed_root() -> bool {
         ("/dev", "/newroot/dev"),
         ("/proc", "/newroot/proc"),
         ("/sys", "/newroot/sys"),
+        ("/run", "/newroot/run"),
     ] {
         move_mount(src, dst);
     }
     let err = Command::new("/sbin/switch_root")
         .arg("/newroot")
         .arg("/bin/horust")
+        .arg("-v")
+        // Bypass /var/run on ext4 entirely (see the /run note above):
+        // the UDS folder lives on the moved tmpfs.
+        .arg("--uds-folder-path")
+        .arg("/run/horust")
         .exec();
     // exec only returns if switch_root could not even start: recover the
     // mounts so the RAM fallback keeps a working /dev.
@@ -300,6 +330,7 @@ fn switch_to_installed_root() -> bool {
         ("/newroot/sys", "/sys"),
         ("/newroot/proc", "/proc"),
         ("/newroot/dev", "/dev"),
+        ("/newroot/run", "/run"),
     ] {
         move_mount(src, dst);
     }
@@ -365,7 +396,7 @@ fn main() {
     loop {
         if Path::new("/bin/horust").exists() {
             log("exec /bin/horust (Horust becomes PID 1)");
-            let err = Command::new("/bin/horust").exec();
+            let err = Command::new("/bin/horust").arg("-v").exec();
             log_err(&format!("exec /bin/horust returned: {err}"));
             // If exec returned, Horust could not even load: do not insist on a closed loop.
             thread::sleep(Duration::from_secs(1));

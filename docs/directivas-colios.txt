@@ -5,9 +5,9 @@ Note: this describes only what lives INSIDE the ColiOS image
 (BOOT_TIMEOUT, QEMU_MEM, QEMU_SMP, COLI_PID1 at build time) do not travel in
 the image: they belong to the 02/03 scripts on the host and the final user does not see them.
 
-Pin context (2026-12-20; canonical list: coli-build/pins.env):
-hk e4a6031, coreutils 6a574fb3, sudo-rs 86f38748, shadow de6fd96a,
-Horust 48c9f0e4, coli-utils b12bd99a.
+Pin context (2026-12-27; canonical list: coli-build/pins.env):
+hk 2c30e47, coreutils 0b23ba6, sudo-rs 86f38748, shadow 678f670,
+Horust 6721872, coli-utils b12bd99a.
 
 
 1) BOOT DIRECTIVES - GRUB (boot/grub.cfg, comes from hk)

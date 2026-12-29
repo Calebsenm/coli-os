@@ -208,7 +208,7 @@ fi
 
 log "Packing the initramfs (newc, uncompressed: so GRUB loads it in hk)..."
 INITRD="$IMG_DIR/coli-initramfs.cpio"
-( cd "$STAGE" && sudo find . -print0 | LC_ALL=C sort -z | sudo cpio --null -o -H newc ) > "$INITRD" 2>"$LOG_DIR/cpio.log"
+( cd "$STAGE" && find . -print0 | LC_ALL=C sort -z | sudo cpio --null -o -H newc ) > "$INITRD" 2>"$LOG_DIR/cpio.log"
 log "initramfs: $INITRD ($(du -h "$INITRD" | cut -f1))"
 if [[ "$MODE" == "boot_tester" ]]; then
     # Second cpio file (device/hardlinks of CPIO_*), as in hk:
@@ -227,7 +227,11 @@ log "initramfs with hk modules: $INITRD ($(du -h "$INITRD" | cut -f1))"
 
 # --- ISO: same layout as `make iso` of hk, with our initramfs/cmdline -----
 log "Generating GRUB ISO in $IMG_DIR/coli.iso ..."
+# Strip the copies that go into the images: the hk kernel artifact ships
+# with debug info (~108 MB -> ~7 MB), and GRUB's BIOS reads of the huge
+# unstripped kernel through emulated storage are the flaky part.
 cp "$KERNEL" "$ISO_STAGE/boot/kernel"
+strip "$ISO_STAGE/boot/kernel"
 cp "$INITRD" "$ISO_STAGE/boot/initramfs.cpio"
 if [[ -f "$HK_DIR/target/vfat.img" ]]; then
     cp "$HK_DIR/target/vfat.img" "$ISO_STAGE/boot/vfat.img"
@@ -274,6 +278,7 @@ mkdir -p "$DISK_MNT"
 sudo mount "${LOOP_DEV}p1" "$DISK_MNT"
 sudo mkdir -p "$DISK_MNT/boot/grub"
 sudo cp "$KERNEL" "$DISK_MNT/boot/kernel"
+sudo strip "$DISK_MNT/boot/kernel"
 sudo cp "$INITRD" "$DISK_MNT/boot/initramfs.cpio"
 # Preferred serial console on disk (ttyS0): testing in QEMU leaves the log
 # in a file and on the Dell it comes out via DB9. tty0 remains for the vbox ISO.
