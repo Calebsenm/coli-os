@@ -2,8 +2,8 @@
 
 
 An experimental operating system, made in Rust, designed for servers.
-The idea is simple: join open source projects under the same OS. 
-Coli refers to colibri
+The idea is simple: join open source projects under the same OS.
+Coli refers to colibri.
 
 ```
 :::...                              .
@@ -24,13 +24,10 @@ Coli refers to colibri
 
 ```
 
-
-
-
-## Currently 
+## Currently
 
 - Boots on QEMU: GRUB → kernel `hk` → `coli-init` → Horust.
-- Console login with password: user `coli`, key `coli`.
+- Console login with password: user `coli`, password `coli`.
 - `sudo id` and `sudo -s` work. Your shell is Brush.
 - Network in the live ISO: virtio-net, `eth0` up with DHCP
   (QEMU slirp gives `10.0.2.15`, gateway `10.0.2.2`).
@@ -42,8 +39,8 @@ Coli refers to colibri
 
 ## How to try it
 
-The build guide is in [docs/build.md](docs/build.md). The rest of the project documentation lives in [`docs/`](docs/).
-Already built, you can try it with: 
+The build guide is in [docs/build.md](docs/build.md), and the VirtualBox guide is in [docs/virtualbox.md](docs/virtualbox.md). The rest of the project documentation lives in [`docs/`](docs/).
+Already built, you can try it with:
 
 ```bash
 QEMU_SMP=1 ./03-run-qemu.sh --interactive
@@ -69,7 +66,5 @@ QEMU_SMP=1 ./03-run-qemu.sh --disk-interactive
   emulated storage failed intermittently.
 - The disk image console is serial only (`ttyS0`): in VirtualBox enable
   the serial port (COM1), or you will not see GRUB or the login.
-- Exact versions of each piece: `coli-build/pins.env`.
-
-
+- Exact versions of each piece: [`coli-build/pins.env`](coli-build/pins.env).
 

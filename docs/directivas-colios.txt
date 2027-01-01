@@ -43,13 +43,13 @@ module2 /boot/initramfs.cpio initramfs
     (cat initramfs + modules.cpio, just like hk's `make iso`),
     so /sbin/modprobe and boot_tester find /lib/modules/<release>.
 
-rdinit=<ruta>   (according to the PID1 mode chosen when building the image)
+rdinit=<path>   (according to the PID1 mode chosen when building the image)
     boot_tester: without rdinit; hk falls back to /bin/init (stock boot_tester).
     coli-init   : rdinit=/bin/coli-init
     horust      : rdinit=/bin/horust
     On the installable disk image, the same criterion is kept.
 
-gfxpayload (1024x768x32 en UEFI / text en BIOS)
+gfxpayload (1024x768x32 in UEFI / text in BIOS)
     Boot framebuffer mode that GRUB hands to the kernel.
 
 Disk image (coli-disk.img)

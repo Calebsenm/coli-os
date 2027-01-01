@@ -31,7 +31,7 @@ fi
 APT_PACKAGES=(
     git curl file cpio gzip python3 binutils dpkg-dev
     build-essential pkg-config musl-tools protobuf-compiler libpam0g-dev libcrypt-dev
-    qemu-system-x86 grub-pc-bin grub-common grub2-common mtools xorriso
+    qemu-system-x86 grub-pc-bin grub-efi-amd64-bin grub-common grub2-common mtools xorriso
     dosfstools fdisk util-linux e2fsprogs gpgv xz-utils ubuntu-keyring zstd
 )
 COMMANDS=(
@@ -61,7 +61,6 @@ if [[ "$fail" -ne 0 && "$INSTALL_DEPS" -eq 1 ]]; then
     [[ $EUID -ne 0 ]] && SUDO=sudo
     note "Installing dependencies with apt (only once on the server)..."
     $SUDO apt-get update
-    # shellcheck disable=SC2086
     $SUDO apt-get install -y "${APT_PACKAGES[@]}"
     fail=0
     # Rust (rustup) does not come from apt in this flow: install it if missing.

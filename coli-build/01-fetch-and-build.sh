@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # ColiOS track R - Server phase: get pins and compile artifacts.
 # Compiles ONLY on the Linux server: hk kernel, stock boot_tester/initramfs,
-# coreutils (musl), Horust (musl), coli-init (musl), coli-getty (musl),
-# coli (musl), shadow login (glibc + PAM, not static) and unix_chkpwd from
-# ColiOS (glibc in repos/coli-utils; no C helper in the build).
+# coreutils (musl), Horust (musl), coli-init (musl), coli-info (musl),
+# coli-getty (musl), coli (musl), sudo-rs (glibc + PAM), shadow login
+# (glibc + PAM), and unix_chkpwd (glibc, repos/coli-utils). Also downloads
+# prebuilt musl binaries for ripgrep, fd, kibi, xh, and brush.
 # Does not modify repo sources (only their target/ build directories and the
 # checkout pin).
 set -euo pipefail
@@ -149,7 +150,7 @@ done
 # pam_unix needs the file-backed NSS backend (getspnam) to read
 # /etc/shadow; it does not appear in sudo's ldd (loaded by dlopen at runtime).
 # The unix_chkpwd helper is ours (Rust, below): the C helper from the host
-# is no longer copied. The rest of previous runs is removed from artifacts.
+# is no longer copied. Stale output from previous runs is removed from artifacts.
 for nss in libnss_files.so.2 libnss_compat.so.2; do
     src="/usr/lib/x86_64-linux-gnu/$nss"
     if [[ -f "$src" ]]; then cp -L "$src" "$ART_DIR/sudo/libs/$nss"; fi
@@ -274,7 +275,6 @@ chmod +x "$ART_DIR/tools/bin/kibi"
 check_static "$ART_DIR/tools/bin/kibi"
 "$ART_DIR/tools/bin/kibi" --version >/dev/null
 
-
 # xh: HTTP client, prebuilt Musl with pinned sha256
 log "Downloading xh Musl prebuilt..."
 curl --fail -L -o "$DOWN_DIR/xh.tar.gz" "$XH_URL"
@@ -287,7 +287,6 @@ xh_bin="$(find "$ART_DIR/tools/extracted/xh" -type f -name xh -print -quit)"
 install -m 0755 "$xh_bin" "$ART_DIR/tools/bin/xh"
 check_static "$ART_DIR/tools/bin/xh"
 "$ART_DIR/tools/bin/xh" --version >/dev/null
-
 
 # --- Brush prebuilt Musl (Bash/POSIX shell in Rust; replaces BusyBox sh) --
 log "Downloading Brush Musl prebuilt..."

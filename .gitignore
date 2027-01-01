@@ -13,14 +13,6 @@
 id_rsa*
 id_ed25519*
 
-# Local work files / one-time utilities
-/apply_logo.py
-/colorize.py
-/check-syntax.ps1
-/coli-colored.txt
-/watch-serial.ps1
-/ia.md
+# Local notes / agent config (not committed)
 /AGENTS.md
-/colios-packages-idea.md
-/lista-distro.md
-/ideas
+/ideas/

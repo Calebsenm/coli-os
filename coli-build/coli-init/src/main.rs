@@ -1,6 +1,6 @@
 //! coli-init - provisional PID 1 for ColiOS (track R, kernel hk).
 //!
-//! Responsibilities (DESIGN.md section 4):
+//! Responsibilities:
 //! 1. Announce the startup on console: "coli-init: start".
 //! 2. Mount proc/sysfs/devtmpfs/tmpfs(run); warn if something fails, without dying.
 //! 3. If /bin/horust exists, exec: Horust becomes PID 1 (same process).
@@ -138,13 +138,13 @@ fn handoff_modules() {
     }
 }
 
-/// Load only what the installed root needs to appear and
-/// mount (the .ko files from hk are already in the initramfs). Red
-/// and USB are loaded later, already with the root mounted: enumerating
+/// Load the modules needed to find/mount the installed root and accept
+/// PS/2 keyboard input (the .ko files from hk are already in the initramfs).
+/// Network and USB are loaded later, already with the root mounted: enumerating
 /// them here interrupts the boot for several minutes under TCG
 /// (xHCI/USB probing is slow).
 fn load_modules() {
-    for module in ["ahci", "nvme", "ext4", "virtio_blk"] {
+    for module in ["ahci", "nvme", "ext4", "virtio_blk", "atkbd"] {
         match Command::new("/sbin/modprobe").arg("-q").arg(module).status() {
             Ok(st) if st.success() => log(&format!("module {module}: ok")),
             Ok(st) => log_err(&format!("module {module}: rc {st} (continues)")),

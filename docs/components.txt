@@ -1,47 +1,45 @@
-# Colibrí — Components: role, phase and pin (DESIGN ONLY)
+# ColiOS — Components: role and source (exact pins in coli-build/pins.env)
 
 xh
-- https://github.com/ducaale/xh/
-- Command-line HTTP tool used for downloads 
-  and network operations in the build.
+- https://github.com/ducaale/xh
+- Command-line HTTP tool used for downloads and network requests (prebuilt Musl, v0.26.3).
 
 coreutils
 - https://github.com/uutils/coreutils
-- Collection of basic Unix tools (ls, cp, mv, etc.) 
-  compiled by uutils.
+- Collection of basic Unix tools (ls, cp, mv, etc.) compiled from uutils (Musl).
 
 shadow
 - https://github.com/uutils/shadow
-- Compiles glibc + PAM for real console login. Uses the HEAD pin from main of the uutils/shadow workspace (see `coli-build/pins.env`).
+- Console login (`uu_login`), built with glibc + PAM (see `coli-build/pins.env` for pin).
 
 sudo-rs
 - https://github.com/trifectatechfoundation/sudo-rs
-- Modern sudo implementation in Rust. Compiles glibc + PAM, similar to shadow.
+- Rust sudo/su/visudo implementation, built with glibc + PAM.
 
-horust
+Horust
 - https://github.com/FedericoPonzi/Horust
-- Rust tool for system components.
+- Process supervisor / PID 1 service manager.
 
 hk
 - https://github.com/jgarzik/hk
-- kernel Rust
+- Rust kernel.
 
 coli-utils
 - https://github.com/Calebsenm/coli-utils
-- Own repository of utilities (getty, chkpwd, pkg and future tools).
+- ColiOS utilities repository (getty, chkpwd, pkg, and future tools).
 
 fd
 - https://github.com/sharkdp/fd
-- Fast file search tool, version 10.2.0.
+- Fast file search tool (prebuilt Musl, v10.5.2).
 
 ripgrep
 - https://github.com/BurntSushi/ripgrep
-- Pattern search tool in files, version 14.1.1.
+- Pattern search tool (prebuilt Musl, 16.0.0).
 
 kibi
 - https://github.com/ilai-deutel/kibi
-- Tool v0.3.3.
+- Minimal terminal text editor (prebuilt Musl, v0.3.3).
 
 brush
 - https://github.com/reubeno/brush
-- Shell brush version brush-shell-v0.5.0.
+- Bash/POSIX shell in Rust (prebuilt Musl, brush-shell-v0.5.0).

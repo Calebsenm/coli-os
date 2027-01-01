@@ -12,12 +12,10 @@
 
 ```text
 ~/coli-build/                 scripts 00-03, pins.env, overlay,
-                                 coli-init/, coli-fetch/
-                              
-~/repos/coli-utils/           own repo (getty + chkpwd);
-                                 its HEAD must match
-                                 COLI_UTILS_PIN in pins.env
-                                 
+                              coli-init/, coli-fetch/
+~/repos/coli-utils/           own repo (getty, chkpwd, pkg);
+                              its HEAD must match
+                              COLI_UTILS_PIN in pins.env
 ```
 
 
@@ -54,30 +52,39 @@ QEMU_SMP=1 ./03-run-qemu.sh --disk-interactive
 QEMU_SMP=1 ./03-run-qemu.sh --interactive
 ```
 
-During the `01`, the kernel build is silent on the terminal
-(its output goes to `work/logs/hk-build.log`): several minutes without new lines
+During `01`, the kernel build is silent on the terminal
+(its output goes to `work/logs/hk-build.log`): several minutes without
 new lines is normal. At the end, `[01] Artifacts in …/work/artifacts` should be visible.
 
 Outputs:
 
 ```text
-coli-build/work/artifacts/   compiled/downloaded binaries
+coli-build/work/artifacts/                 compiled/downloaded binaries
 coli-build/work/images/coli.iso            Development ISO (serial)
-coli-build/work/images/coli-vbox.iso       screen/keyboard variant
-coli-build/work/images/coli-disk.img       Installable disk (BIOS/MBR, 2G)
-coli-build/work/logs/        build logs and serial boot log
+coli-build/work/images/coli-vbox.iso       Screen + serial ISO (BIOS+UEFI hybrid when grub-efi-amd64-bin is installed)
+coli-build/work/images/coli-disk.img       Installable disk (2G; hybrid GPT by default when UEFI GRUB is installed, else BIOS/MBR)
+coli-build/work/logs/                      build logs and serial boot log
 ```
 
-## Disk image
+## Disk image and VirtualBox
 
-`02` also creates `coli-disk.img` (2G, BIOS/MBR + GRUB): a 256M FAT32 boot
-partition (`COLIBOOT`: GRUB, kernel, initramfs) and an ext4 root
-(`COLIROOT`: the whole stage). It needs `sudo` (loop devices, chown, cpio).
+`02` also creates `coli-disk.img` (2G): a 256M FAT32 boot partition
+(`COLIBOOT`: GRUB, kernel, initramfs) and an ext4 root (`COLIROOT`: the whole
+stage). It needs `sudo` (loop devices, chown, cpio).
 
-Its console is serial only (`ttyS0`), so in VirtualBox enable the serial
-port (COM1) or you will see a black screen after GRUB. Verified in QEMU on
-2026-12-21: GRUB from disk -> hk -> `coli-init` -> `switch_root` to
-`/dev/sda2` -> Horust + heartbeat.
+- `COLI_DISK_MODE=hybrid|bios|uefi`: defaults to `hybrid` (GPT with 1M BIOS Boot +
+  256M FAT32 ESP + ext4 root) when `grub-efi-amd64-bin` is installed, otherwise
+  `bios` (MBR).
+- `COLI_DISK_CONSOLE=serial|vga|both`: defaults to `serial` so `./03-run-qemu.sh --disk`
+  keeps capturing `coli-service-ok` on `ttyS0`.
+- Horust runs `coli-getty` on both `/dev/ttyS0` and `/dev/tty1`, and `coli-init`
+  loads `atkbd` for PS/2 keyboards.
+
+See [docs/virtualbox.md](virtualbox.md) for VirtualBox VM settings, `.vdi`
+conversion, and `coli-install` / `coli-setup-user` / `poweroff` / `reboot`.
+
+Verified in QEMU on 2026-12-21: GRUB from disk -> hk -> `coli-init` ->
+`switch_root` to `/dev/sda2` -> Horust + heartbeat.
 
 ## Post-boot verification
 

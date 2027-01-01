@@ -5,9 +5,12 @@
 #
 # Usage:
 #   COLI_PID1=boot_tester ./02-make-init-and-iso.sh   # B1: init stock + overlay
-#   COLI_PID1=coli-init ./02-make-init-and-iso.sh  # B2: our init -> Horust
-#   COLI_PID1=horust ./02-make-init-and-iso.sh         # B2b: Horust directo
-# Outputs: work/images/coli-initramfs.cpio, work/images/coli.iso
+#   COLI_PID1=coli-init ./02-make-init-and-iso.sh     # B2: our init -> Horust
+#   COLI_PID1=horust ./02-make-init-and-iso.sh        # B2b: Horust direct
+# Optional env:
+#   COLI_DISK_MODE=bios|uefi|hybrid   (default: hybrid if x86_64-efi GRUB exists, else bios)
+#   COLI_DISK_CONSOLE=serial|vga|both (default: serial, preserves QEMU --disk log gate)
+# Outputs: work/images/coli-initramfs.cpio, coli.iso, coli-vbox.iso, coli-disk.img
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -78,7 +81,6 @@ if [[ -f /etc/ssl/certs/ca-certificates.crt ]]; then
     cp -L /etc/ssl/certs/ca-certificates.crt "$STAGE/etc/ssl/certs/"
 fi
 
-
 if [[ -f "$ART_DIR/brush/bin/brush" ]]; then install -m 0755 "$ART_DIR/brush/bin/brush" "$STAGE/usr/bin/brush"; fi
 if [[ -f "$ART_DIR/tools/bin/kibi" ]]; then
     # Preinstalled editor, registered in the coli DB (prefix
@@ -88,8 +90,7 @@ if [[ -f "$ART_DIR/tools/bin/kibi" ]]; then
     printf 'name=kibi\nversion=%s\nsource=github:ilai-deutel/kibi@v%s\nsha256=%s\nbinary=kibi\n' "$KIBI_VERSION" "$KIBI_VERSION" "$KIBI_SHA256" > "$STAGE/usr/local/lib/coli/installed/kibi.txt"
 fi
 if [[ -f "$ART_DIR/coli-utils/coli-getty" ]]; then
-    # Our own getty: it is already installed, but the console service is
-    # still Brush until integrating /usr/bin/login + PAM.
+    # Our own getty, invoked by Horust's console-getty service with /usr/bin/login.
     install -m 0755 "$ART_DIR/coli-utils/coli-getty" "$STAGE/usr/bin/coli-getty"
 fi
 if [[ -f "$ART_DIR/coli-utils/coli" ]]; then
@@ -146,6 +147,20 @@ if [[ -x "$ART_DIR/shadow/bin/login" ]]; then
     fi
 fi
 cp -a "$ROOT_DIR/overlay/." "$STAGE/"
+# Ensure executable bits on overlay scripts (Git on Windows may omit +x).
+chmod 0755 "$STAGE/usr/lib/coli/network.sh" 2>/dev/null || true
+if [[ -d "$STAGE/usr/sbin" ]]; then
+    for s in "$STAGE/usr/sbin/poweroff" "$STAGE/usr/sbin/reboot" "$STAGE/usr/sbin/halt" \
+             "$STAGE/usr/sbin/coli-setup-user" "$STAGE/usr/sbin/coli-install"; do
+        [[ -f "$s" ]] && chmod 0755 "$s"
+    done
+fi
+# Convenience BusyBox symlinks (do not override existing coreutils/tools).
+for util in dmesg clear free df less sync vi; do
+    if [[ ! -e "$STAGE/bin/$util" && ! -e "$STAGE/usr/bin/$util" ]]; then
+        ln -sf /bin/busybox "$STAGE/usr/bin/$util"
+    fi
+done
 # The coli home goes AFTER the overlay: cp -a restores mode/owner from
 # overlay/home/coli and would overwrite a chown done before.
 mkdir -p "$STAGE/home/coli"
@@ -225,7 +240,50 @@ cat "$INITRD" "$HK_DIR/target/modules/x86_64/modules.cpio" > "$INITRD.with-modul
 mv "$INITRD.with-modules" "$INITRD"
 log "initramfs with hk modules: $INITRD ($(du -h "$INITRD" | cut -f1))"
 
-# --- ISO: same layout as `make iso` of hk, with our initramfs/cmdline -----
+# --- Helper to write clean GRUB configs for ISO and disk -------------------
+write_grub_cfg() {
+    local dest="$1" term_out="$2" console_args="$3" timeout="$4" disk_search="$5"
+    local search_block=""
+    if [[ "$disk_search" == "1" ]]; then
+        search_block=$'search --no-floppy --label COLIBOOT --set=root\nset prefix=($root)/boot/grub'
+    fi
+    cat <<EOF | tee "$dest" >/dev/null
+serial --unit=0 --speed=115200
+$term_out
+
+set timeout=$timeout
+set default=0
+
+insmod multiboot2
+$search_block
+
+if [ "\$grub_platform" = efi ]; then
+    insmod all_video
+    set payload=1024x768x32,auto
+else
+    set payload=text
+fi
+
+menuentry "ColiOS (kernel hk)" {
+    echo "Loading kernel..."
+    multiboot2 /boot/kernel $console_args root=/dev/ram0${RDINIT:+ $RDINIT}
+    module2 /boot/initramfs.cpio initramfs
+    set gfxpayload=\$payload
+    echo "Booting..."
+    boot
+}
+EOF
+}
+
+HAS_GRUB_EFI=0
+[[ -d /usr/lib/grub/x86_64-efi ]] && HAS_GRUB_EFI=1
+if [[ "$HAS_GRUB_EFI" -eq 1 ]]; then
+    log "UEFI GRUB modules found (/usr/lib/grub/x86_64-efi): ISOs will be BIOS+UEFI hybrid."
+else
+    log "WARNING: /usr/lib/grub/x86_64-efi not found; ISOs will be BIOS-only (install grub-efi-amd64-bin)."
+fi
+
+# --- ISO: serial console (automated QEMU gate) -----------------------------
 log "Generating GRUB ISO in $IMG_DIR/coli.iso ..."
 # Strip the copies that go into the images: the hk kernel artifact ships
 # with debug info (~108 MB -> ~7 MB), and GRUB's BIOS reads of the huge
@@ -239,28 +297,51 @@ else
     make -C "$HK_DIR" vfat-image >/dev/null
     cp "$HK_DIR/target/vfat.img" "$ISO_STAGE/boot/vfat.img"
 fi
-cp "$HK_DIR/boot/grub.cfg" "$ISO_STAGE/boot/grub/grub.cfg"
-# ColiOS menu: renames the entry and adds rdinit only in mode B2.
-sed -i 's/menuentry "hk kernel"/menuentry "ColiOS (kernel hk)"/' "$ISO_STAGE/boot/grub/grub.cfg"
-if [[ -n "$RDINIT" ]]; then
-    sed -i "s|multiboot2 /boot/kernel .*|& $RDINIT|" "$ISO_STAGE/boot/grub/grub.cfg"
-fi
+write_grub_cfg "$ISO_STAGE/boot/grub/grub.cfg" "terminal_output serial" "console=ttyS0" "0" "0"
 grub-mkrescue -o "$IMG_DIR/coli.iso" "$ISO_STAGE" >"$LOG_DIR/grub-mkrescue.log" 2>&1 \
     || { tail -30 "$LOG_DIR/grub-mkrescue.log"; die "grub-mkrescue failed (see log)"; }
 
-# --- Friendly VirtualBox variant: same ISO, graphical console by default ----
-# No serial port configured: GRUB shows on screen and the kernel leaves
-# tty0 as the preferred console (ttyS0 still receives printk).
+# --- Friendly VirtualBox variant: graphical screen + serial console --------
+# No serial port required: GRUB shows on screen and the kernel sets tty0
+# as the preferred console (ttyS0 stays enabled).
 log "Generating VirtualBox variant in $IMG_DIR/coli-vbox.iso ..."
-sed -i 's/terminal_output serial/terminal_output console serial/' "$ISO_STAGE/boot/grub/grub.cfg"
-sed -i 's|multiboot2 /boot/kernel .*|& console=tty0|' "$ISO_STAGE/boot/grub/grub.cfg"
+write_grub_cfg "$ISO_STAGE/boot/grub/grub.cfg" "terminal_output console serial" "console=ttyS0 console=tty0" "2" "0"
 grub-mkrescue -o "$IMG_DIR/coli-vbox.iso" "$ISO_STAGE" >"$LOG_DIR/grub-mkrescue-vbox.log" 2>&1 \
     || { tail -30 "$LOG_DIR/grub-mkrescue-vbox.log"; die "grub-mkrescue (vbox) failed (see log)"; }
-# --- Installable disk image (VBox/real disk): MBR + GRUB BIOS -------
-# p1 FAT32 (boot: grub + kernel + initramfs with modules) and p2 ext4 with
-# the complete stage as root. Only p1 is mounted (loop); the root is
-# populated with mkfs.ext4 -d without mounting. In VBox: SATA disk, boot from the HDD.
-log "Generating disk image $IMG_DIR/coli-disk.img (BIOS/MBR)..."
+
+# --- Installable disk image (VirtualBox / real disk) -----------------------
+# COLI_DISK_MODE=hybrid (GPT: BIOS Boot + FAT32 ESP COLIBOOT + ext4 COLIROOT)
+# when grub-efi-amd64-bin is installed, or bios (MBR) / uefi (GPT).
+DISK_MODE="${COLI_DISK_MODE:-}"
+if [[ -z "$DISK_MODE" ]]; then
+    if [[ "$HAS_GRUB_EFI" -eq 1 ]]; then DISK_MODE="hybrid"; else DISK_MODE="bios"; fi
+fi
+case "$DISK_MODE" in
+    bios) ;;
+    uefi|hybrid)
+        [[ "$HAS_GRUB_EFI" -eq 1 ]] || die "COLI_DISK_MODE=$DISK_MODE requires grub-efi-amd64-bin"
+        ;;
+    *) die "COLI_DISK_MODE must be bios|uefi|hybrid (received: $DISK_MODE)" ;;
+esac
+
+DISK_CONSOLE="${COLI_DISK_CONSOLE:-serial}"
+case "$DISK_CONSOLE" in
+    serial)
+        DISK_TERM_OUT="terminal_output serial"
+        DISK_CONSOLE_ARGS="console=ttyS0"
+        ;;
+    vga)
+        DISK_TERM_OUT="terminal_output console serial"
+        DISK_CONSOLE_ARGS="console=tty0"
+        ;;
+    both)
+        DISK_TERM_OUT="terminal_output console serial"
+        DISK_CONSOLE_ARGS="console=ttyS0 console=tty0"
+        ;;
+    *) die "COLI_DISK_CONSOLE must be serial|vga|both (received: $DISK_CONSOLE)" ;;
+esac
+
+log "Generating disk image $IMG_DIR/coli-disk.img (mode=$DISK_MODE, console=$DISK_CONSOLE)..."
 DISK_IMG="$IMG_DIR/coli-disk.img"
 DISK_MNT="$WORK_DIR/disk-boot"
 LOOP_DEV=""
@@ -270,31 +351,50 @@ disk_cleanup() {
 }
 trap disk_cleanup EXIT
 rm -f "$DISK_IMG"; truncate -s 2G "$DISK_IMG"
-printf 'label: dos\nlabel-id: 0xC0110001\n,256M,c,*\n,,83\n' | sfdisk "$DISK_IMG" >/dev/null
+case "$DISK_MODE" in
+    bios)
+        printf 'label: dos\nlabel-id: 0xC0110001\n,256M,c,*\n,,83\n' | sfdisk "$DISK_IMG" >/dev/null
+        BOOT_PART_NUM=1
+        ROOT_PART_NUM=2
+        ;;
+    uefi)
+        printf 'label: gpt\n,256M,U\n,,L\n' | sfdisk "$DISK_IMG" >/dev/null
+        BOOT_PART_NUM=1
+        ROOT_PART_NUM=2
+        ;;
+    hybrid)
+        # p1: 1M BIOS Boot (ef02), p2: 256M FAT32 ESP (COLIBOOT), p3: ext4 root (COLIROOT).
+        printf 'label: gpt\n,1M,21686148-6449-6E6F-744E-656564454649\n,256M,U\n,,L\n' | sfdisk "$DISK_IMG" >/dev/null
+        BOOT_PART_NUM=2
+        ROOT_PART_NUM=3
+        ;;
+esac
 LOOP_DEV="$(sudo losetup -f --show -P "$DISK_IMG")"
-sudo mkfs.vfat -F 32 -n COLIBOOT "${LOOP_DEV}p1" >/dev/null
-sudo mkfs.ext4 -q -L COLIROOT -d "$STAGE" "${LOOP_DEV}p2"
+sudo mkfs.vfat -F 32 -n COLIBOOT "${LOOP_DEV}p${BOOT_PART_NUM}" >/dev/null
+sudo mkfs.ext4 -q -L COLIROOT -d "$STAGE" "${LOOP_DEV}p${ROOT_PART_NUM}"
 mkdir -p "$DISK_MNT"
-sudo mount "${LOOP_DEV}p1" "$DISK_MNT"
+sudo mount "${LOOP_DEV}p${BOOT_PART_NUM}" "$DISK_MNT"
 sudo mkdir -p "$DISK_MNT/boot/grub"
 sudo cp "$KERNEL" "$DISK_MNT/boot/kernel"
 sudo strip "$DISK_MNT/boot/kernel"
 sudo cp "$INITRD" "$DISK_MNT/boot/initramfs.cpio"
-# Preferred serial console on disk (ttyS0): testing in QEMU leaves the log
-# in a file and on the Dell it comes out via DB9. tty0 remains for the vbox ISO.
-sudo cp "$HK_DIR/boot/grub.cfg" "$DISK_MNT/boot/grub/grub.cfg"
-# GRUB must search for the partition by label: with multiple disks
-# connected (test fixtures), assuming hd0 is no longer reliable and
-# the embedded core may point to the wrong disk.
-sudo sed -i '/insmod multiboot2/a search --no-floppy --label COLIBOOT --set=root\nset prefix=($root)/boot/grub' "$DISK_MNT/boot/grub/grub.cfg"
-sudo sed -i 's/menuentry "hk kernel"/menuentry "ColiOS (kernel hk)"/' "$DISK_MNT/boot/grub/grub.cfg"
-if [[ -n "$RDINIT" ]]; then
-    sudo sed -i "s|multiboot2 /boot/kernel .*|& $RDINIT|" "$DISK_MNT/boot/grub/grub.cfg"
+DISK_GRUB_TMP="$(mktemp)"
+write_grub_cfg "$DISK_GRUB_TMP" "$DISK_TERM_OUT" "$DISK_CONSOLE_ARGS" "2" "1"
+sudo cp "$DISK_GRUB_TMP" "$DISK_MNT/boot/grub/grub.cfg"
+rm -f "$DISK_GRUB_TMP"
+if [[ "$DISK_MODE" == "bios" || "$DISK_MODE" == "hybrid" ]]; then
+    sudo grub-install --target=i386-pc --boot-directory="$DISK_MNT/boot" \
+        --modules="part_msdos part_gpt fat multiboot2 normal configfile ext2 search" \
+        "$LOOP_DEV" >"$LOG_DIR/grub-disk.log" 2>&1 \
+        || { tail -30 "$LOG_DIR/grub-disk.log"; die "grub-install (BIOS) failed on disk (see $LOG_DIR/grub-disk.log)"; }
 fi
-sudo grub-install --target=i386-pc --boot-directory="$DISK_MNT/boot" \
-    --modules="part_msdos fat multiboot2 normal configfile ext2 search" \
-    "$LOOP_DEV" >"$LOG_DIR/grub-disk.log" 2>&1 \
-    || { tail -30 "$LOG_DIR/grub-disk.log"; die "grub-install failed on disk (see $LOG_DIR/grub-disk.log)"; }
+if [[ "$DISK_MODE" == "uefi" || "$DISK_MODE" == "hybrid" ]]; then
+    sudo grub-install --target=x86_64-efi --efi-directory="$DISK_MNT" \
+        --boot-directory="$DISK_MNT/boot" --removable --no-nvram \
+        --modules="part_gpt fat multiboot2 normal configfile ext2 search all_video" \
+        >"$LOG_DIR/grub-disk-efi.log" 2>&1 \
+        || { tail -30 "$LOG_DIR/grub-disk-efi.log"; die "grub-install (UEFI) failed on disk (see $LOG_DIR/grub-disk-efi.log)"; }
+fi
 disk_cleanup; trap - EXIT
 log "Disk ready: $DISK_IMG ($(du -h "$DISK_IMG" | cut -f1))"
 

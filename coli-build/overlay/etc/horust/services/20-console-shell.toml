@@ -1,10 +1,11 @@
-# Main console: getty as root -> login (PAM) -> user shell.
+# Serial console (ttyS0): getty as root -> login (PAM) -> user shell.
 # Horust has already done setsid in its wrapper, getty takes the TTY (TIOCSCTTY) and
 # execs login; login authenticates, opens the PAM session, and runs /usr/bin/brush
 # as coli. When the shell exits, login ends and Horust restarts this
-# service (a new getty for the next login). The filename is
-# kept to avoid leaving a duplicate service on the server when syncing.
-command = "/usr/bin/coli-getty --login /usr/bin/login"
+# service. If /dev/ttyS0 is absent (e.g. a VM with no COM1), sleep instead of
+# spinning in a restart loop. The filename is kept to avoid leaving a duplicate
+# service on the server when syncing.
+command = "/bin/sh -c '[ -c /dev/ttyS0 ] && exec /usr/bin/coli-getty --tty /dev/ttyS0 --login /usr/bin/login; exec sleep 60'"
 name = "console-getty"
 stdout = "STDOUT"
 stderr = "STDERR"

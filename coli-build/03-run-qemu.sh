@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # ColiOS track R - test boot in QEMU, on the server.
-#   --stock      : B0 gate of hk (make check in repos/hk: build+boot test)
-#   --coli    : boot test of our ISO (timeout + serial log + markers)
-#   --disk    : boot test of coli-disk.img as a SATA/AHCI disk (no ISO)
-#   --disk-interactive: interactive QEMU with the disk (login/persistence)
-#   --interactive: interactive QEMU with the ColiOS ISO (Ctrl-A X to exit)
+#   --stock            : B0 gate of hk (make check in repos/hk: build+boot test)
+#   --coli             : boot test of our ISO (timeout + serial log + markers)
+#   --disk             : boot test of coli-disk.img as a SATA/AHCI disk (no ISO)
+#   --disk-interactive : interactive QEMU with the disk (login/persistence)
+#   --interactive      : interactive QEMU with the ColiOS ISO (Ctrl-A X to exit)
 # Variables: QEMU_MEM (512M), QEMU_SMP (4), BOOT_TIMEOUT (600), NIC (virtio)
 set -euo pipefail
 
@@ -52,7 +52,7 @@ if [[ "$MODE" == "--disk" || "$MODE" == "--disk-interactive" ]]; then
         -device ide-hd,drive=disk0,bus=ahci0.0)
     # Test fixtures of hk (run-qemu.sh): without them, the SYSFS/USB/SCSI/NVMe
     # suites fail with "no device" instead of testing the kernel.
-    # I build the images with the stock `make check`.
+    # Built by hk's stock `make check`.
     [[ -f "$BUILD_ENV" ]] && . "$BUILD_ENV"
     if [[ -n "${HK_DIR:-}" && -f "$HK_DIR/target/vfat.img" ]]; then
         BOOT_ARGS+=(-device qemu-xhci,id=xhci -device ich9-usb-ehci1,id=ehci

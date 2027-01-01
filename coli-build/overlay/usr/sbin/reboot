@@ -1,0 +1,16 @@
+#!/bin/sh
+# Sync filesystems and reboot the machine via hk's reboot(2) syscall.
+# BusyBox without -f signals SysV init (PID 1); Horust does not handle that,
+# so we flush pending writes first and invoke `busybox reboot -f`.
+set -eu
+
+if [ "$(id -u)" -ne 0 ]; then
+    echo "reboot: root privileges required (try: sudo reboot)" >&2
+    exit 1
+fi
+
+echo "Syncing filesystems and rebooting..."
+sync
+sleep 1
+sync
+exec /bin/busybox reboot -f

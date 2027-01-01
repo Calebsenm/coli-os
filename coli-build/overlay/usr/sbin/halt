@@ -1,0 +1,14 @@
+#!/bin/sh
+# Sync filesystems and halt the machine via hk's reboot(2) syscall.
+set -eu
+
+if [ "$(id -u)" -ne 0 ]; then
+    echo "halt: root privileges required (try: sudo halt)" >&2
+    exit 1
+fi
+
+echo "Syncing filesystems and halting..."
+sync
+sleep 1
+sync
+exec /bin/busybox halt -f

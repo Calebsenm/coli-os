@@ -1,0 +1,124 @@
+#!/bin/sh
+# Interactive user and hostname setup helper for ColiOS.
+# Works with minimal rootfs tools and refuses to write invalid shadow entries.
+set -eu
+
+die() { echo "coli-setup-user: $*" >&2; exit 1; }
+
+if [ "$(id -u)" -ne 0 ]; then
+    die "root privileges required (try: sudo coli-setup-user)"
+fi
+
+hash_password() {
+    pw="$1"
+    if command -v openssl >/dev/null 2>&1; then
+        printf '%s\n' "$pw" | openssl passwd -6 -stdin
+    elif /bin/busybox --list 2>/dev/null | grep -qx mkpasswd; then
+        printf '%s\n' "$pw" | /bin/busybox mkpasswd -m sha512
+    else
+        return 1
+    fi
+}
+
+echo "=== ColiOS user setup ==="
+printf "New hostname [keep current: %s]: " "$(cat /etc/hostname 2>/dev/null || echo coli)"
+IFS= read -r new_host
+if [ -n "$new_host" ]; then
+    case "$new_host" in
+        *[!a-zA-Z0-9-]*|-*|*-)
+            die "invalid hostname '$new_host' (use letters, digits, hyphens)"
+            ;;
+    esac
+    printf '%s\n' "$new_host" > /etc/hostname
+    hostname "$new_host" 2>/dev/null || true
+    echo "Hostname set to: $new_host"
+fi
+
+printf "Username to create or update (leave empty to skip): "
+IFS= read -r username
+[ -n "$username" ] || exit 0
+
+case "$username" in
+    *[!a-z0-9_-]*|[0-9-]*|root|nobody)
+        die "invalid username '$username'"
+        ;;
+esac
+
+printf "Password for %s: " "$username"
+stty -echo 2>/dev/null || true
+IFS= read -r pw1
+stty echo 2>/dev/null || true
+echo ""
+
+[ -n "$pw1" ] || die "password cannot be empty"
+
+printf "Confirm password for %s: " "$username"
+stty -echo 2>/dev/null || true
+IFS= read -r pw2
+stty echo 2>/dev/null || true
+echo ""
+
+[ "$pw1" = "$pw2" ] || die "passwords do not match"
+
+pw_hash="$(hash_password "$pw1")" || die "no SHA-512 password hasher available (need openssl or busybox mkpasswd)"
+unset pw1 pw2
+
+[ -n "$pw_hash" ] || die "failed to hash password"
+
+# Pick next UID/GID >= 1001 if user does not exist yet.
+if grep -q "^${username}:" /etc/passwd; then
+    echo "Updating password for existing user '$username'..."
+    tmp_shadow="$(mktemp /tmp/shadow.XXXXXX)"
+    trap 'rm -f "$tmp_shadow"' EXIT
+    awk -F: -v OFS=: -v u="$username" -v h="$pw_hash" \
+        '$1 == u { $2 = h } { print }' /etc/shadow > "$tmp_shadow"
+    chown root:shadow "$tmp_shadow" 2>/dev/null || true
+    chmod 0640 "$tmp_shadow"
+    mv "$tmp_shadow" /etc/shadow
+    trap - EXIT
+else
+    next_uid=1001
+    while awk -F: '{print $3}' /etc/passwd | grep -qx "$next_uid"; do
+        next_uid=$((next_uid + 1))
+    done
+    shell_path="/usr/bin/brush"
+    [ -x "$shell_path" ] || shell_path="/bin/sh"
+
+    printf '%s:x:%s:%s:%s:/home/%s:%s\n' \
+        "$username" "$next_uid" "$next_uid" "$username" "$username" "$shell_path" >> /etc/passwd
+    printf '%s:x:%s:%s\n' "$username" "$next_uid" "$username" >> /etc/group
+    printf '%s:%s:20000:0:99999:7:::\n' "$username" "$pw_hash" >> /etc/shadow
+
+    mkdir -p "/home/$username"
+    if [ -d /home/coli ]; then
+        cp -a /home/coli/. "/home/$username/" 2>/dev/null || true
+    fi
+    chown -R "${next_uid}:${next_uid}" "/home/$username"
+    chmod 0755 "/home/$username"
+
+    printf "Grant sudo access to '%s'? [y/N]: " "$username"
+    IFS= read -r want_sudo
+    case "$want_sudo" in
+        y|Y|yes|YES)
+            if grep -q '^sudo:' /etc/group; then
+                tmp_group="$(mktemp /tmp/group.XXXXXX)"
+                trap 'rm -f "$tmp_group"' EXIT
+                awk -F: -v OFS=: -v u="$username" '
+                    $1 == "sudo" {
+                        if ($4 == "") $4 = u;
+                        else if (index("," $4 ",", "," u ",") == 0) $4 = $4 "," u;
+                    }
+                    { print }
+                ' /etc/group > "$tmp_group"
+                chmod 0644 "$tmp_group"
+                mv "$tmp_group" /etc/group
+                trap - EXIT
+            fi
+            echo "Added '$username' to group 'sudo'."
+            ;;
+    esac
+    echo "Created user '$username' (uid=$next_uid, shell=$shell_path)."
+fi
+
+sync
+echo "Done."

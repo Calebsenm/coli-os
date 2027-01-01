@@ -1,5 +1,5 @@
 Defaults secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-# hk does not implement devpts/ptmx yet (ROADMAP H, phase 2): with use_pty enabled,
+# hk does not implement devpts/ptmx yet: with use_pty enabled,
 # any sudo from a session with a ctty fails to open the pty
 # ("unable to open pty"). Without a ctty (previous direct console) sudo fell back to
 # no-pty mode and worked. Remove this line once devpts exists.

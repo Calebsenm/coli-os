@@ -1,0 +1,234 @@
+#!/bin/sh
+# Interactive disk installer for ColiOS.
+# Partitions a target disk, formats COLIBOOT (FAT32) + COLIROOT (ext4),
+# copies the running rootfs, and installs GRUB (BIOS, UEFI, or hybrid).
+set -eu
+
+die() { echo "coli-install: ERROR: $*" >&2; exit 1; }
+log() { echo "coli-install: $*"; }
+
+if [ "$(id -u)" -ne 0 ]; then
+    die "root privileges required (try: sudo coli-install)"
+fi
+
+# Check required host tools before prompting or modifying anything.
+missing=""
+for tool in sfdisk mkfs.vfat mkfs.ext4 grub-install mount umount sync; do
+    command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+done
+if [ -n "$missing" ]; then
+    echo "coli-install: missing required tools in this image:$missing" >&2
+    echo "To install ColiOS right now, write coli-disk.img from the build server" >&2
+    echo "(see docs/virtualbox.md) or rebuild with installer tools included." >&2
+    exit 1
+fi
+
+list_disks() {
+    found=0
+    for sys in /sys/block/*; do
+        [ -d "$sys" ] || continue
+        name="$(basename "$sys")"
+        case "$name" in
+            loop*|ram*|sr*|fd*) continue ;;
+        esac
+        sectors="$(cat "$sys/size" 2>/dev/null || echo 0)"
+        [ "$sectors" -gt 0 ] 2>/dev/null || continue
+        mib=$((sectors / 2048))
+        echo "  /dev/$name  (${mib} MiB)"
+        found=1
+    done
+    [ "$found" -eq 1 ] || die "no installable block devices found under /sys/block"
+}
+
+part_path() {
+    disk="$1"
+    num="$2"
+    case "$disk" in
+        *[0-9]) printf '%sp%s\n' "$disk" "$num" ;;
+        *) printf '%s%s\n' "$disk" "$num" ;;
+    esac
+}
+
+echo "=== ColiOS Disk Installer ==="
+echo "Available disks:"
+list_disks
+echo ""
+printf "Target disk (e.g. /dev/sda): "
+IFS= read -r DISK
+[ -b "$DISK" ] || die "'$DISK' is not a block device"
+
+# Boot mode selection.
+default_mode="bios"
+if [ -d /usr/lib/grub/x86_64-efi ] && [ -d /usr/lib/grub/i386-pc ]; then
+    default_mode="hybrid"
+elif [ -d /usr/lib/grub/x86_64-efi ]; then
+    default_mode="uefi"
+fi
+printf "Boot mode [bios/uefi/hybrid] (default: %s): " "$default_mode"
+IFS= read -r BOOT_MODE
+[ -n "$BOOT_MODE" ] || BOOT_MODE="$default_mode"
+case "$BOOT_MODE" in
+    bios|uefi|hybrid) ;;
+    *) die "invalid boot mode '$BOOT_MODE'" ;;
+esac
+if [ "$BOOT_MODE" = "uefi" ] || [ "$BOOT_MODE" = "hybrid" ]; then
+    [ -d /usr/lib/grub/x86_64-efi ] || die "missing /usr/lib/grub/x86_64-efi for UEFI GRUB"
+fi
+if [ "$BOOT_MODE" = "bios" ] || [ "$BOOT_MODE" = "hybrid" ]; then
+    [ -d /usr/lib/grub/i386-pc ] || die "missing /usr/lib/grub/i386-pc for BIOS GRUB"
+fi
+
+# Console mode selection.
+printf "Console mode [vga/serial/both] (default: vga): "
+IFS= read -r CONSOLE_MODE
+[ -n "$CONSOLE_MODE" ] || CONSOLE_MODE="vga"
+case "$CONSOLE_MODE" in
+    vga)
+        TERM_OUT="terminal_output console serial"
+        CONSOLE_ARGS="console=tty0"
+        ;;
+    serial)
+        TERM_OUT="terminal_output serial"
+        CONSOLE_ARGS="console=ttyS0"
+        ;;
+    both)
+        TERM_OUT="terminal_output console serial"
+        CONSOLE_ARGS="console=ttyS0 console=tty0"
+        ;;
+    *) die "invalid console mode '$CONSOLE_MODE'" ;;
+esac
+
+# Kernel/initramfs source.
+KERNEL_SRC="/boot/kernel"
+INITRD_SRC="/boot/initramfs.cpio"
+if [ ! -f "$KERNEL_SRC" ] || [ ! -f "$INITRD_SRC" ]; then
+    printf "Path containing kernel and initramfs.cpio (e.g. /mnt/iso/boot): "
+    IFS= read -r BOOT_SRC
+    KERNEL_SRC="$BOOT_SRC/kernel"
+    INITRD_SRC="$BOOT_SRC/initramfs.cpio"
+fi
+[ -f "$KERNEL_SRC" ] || die "missing kernel file: $KERNEL_SRC"
+[ -f "$INITRD_SRC" ] || die "missing initramfs file: $INITRD_SRC"
+
+echo ""
+echo "WARNING: ALL DATA ON $DISK WILL BE ERASED."
+echo "  Disk:    $DISK"
+echo "  Boot:    $BOOT_MODE"
+echo "  Console: $CONSOLE_MODE"
+printf "Type YES to continue: "
+IFS= read -r CONFIRM
+[ "$CONFIRM" = "YES" ] || die "aborted by user"
+
+MNT_ROOT="/mnt/coli-install-root"
+MNT_BOOT="$MNT_ROOT/boot"
+cleanup() {
+    umount "$MNT_BOOT" 2>/dev/null || true
+    umount "$MNT_ROOT" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+log "Partitioning $DISK ($BOOT_MODE)..."
+case "$BOOT_MODE" in
+    bios)
+        printf 'label: dos\n,256M,c,*\n,,83\n' | sfdisk "$DISK"
+        P_BOOT="$(part_path "$DISK" 1)"
+        P_ROOT="$(part_path "$DISK" 2)"
+        ;;
+    uefi)
+        printf 'label: gpt\n,256M,U\n,,L\n' | sfdisk "$DISK"
+        P_BOOT="$(part_path "$DISK" 1)"
+        P_ROOT="$(part_path "$DISK" 2)"
+        ;;
+    hybrid)
+        # 1M BIOS Boot (GRUB i386-pc), 256M ESP FAT32 (COLIBOOT), rest ext4 (COLIROOT).
+        printf 'label: gpt\n,1M,21686148-6449-6E6F-744E-656564454649\n,256M,U\n,,L\n' | sfdisk "$DISK"
+        P_BOOT="$(part_path "$DISK" 2)"
+        P_ROOT="$(part_path "$DISK" 3)"
+        ;;
+esac
+
+sleep 2
+[ -b "$P_BOOT" ] || die "boot partition $P_BOOT did not appear"
+[ -b "$P_ROOT" ] || die "root partition $P_ROOT did not appear"
+
+log "Formatting $P_BOOT (FAT32 COLIBOOT) and $P_ROOT (ext4 COLIROOT)..."
+mkfs.vfat -F 32 -n COLIBOOT "$P_BOOT"
+mkfs.ext4 -q -F -L COLIROOT "$P_ROOT"
+
+mkdir -p "$MNT_ROOT"
+mount "$P_ROOT" "$MNT_ROOT"
+mkdir -p "$MNT_BOOT"
+mount "$P_BOOT" "$MNT_BOOT"
+
+log "Copying live system to $P_ROOT..."
+for entry in /*; do
+    base="$(basename "$entry")"
+    case "$base" in
+        proc|sys|dev|run|tmp|mnt|newroot|lost+found|boot) continue ;;
+    esac
+    cp -a "$entry" "$MNT_ROOT/"
+done
+mkdir -p "$MNT_ROOT/proc" "$MNT_ROOT/sys" "$MNT_ROOT/dev" \
+         "$MNT_ROOT/run" "$MNT_ROOT/tmp" "$MNT_ROOT/mnt" "$MNT_ROOT/newroot"
+chmod 1777 "$MNT_ROOT/tmp"
+rm -rf "$MNT_ROOT/var/run"
+ln -s /run "$MNT_ROOT/var/run"
+
+log "Copying kernel and initramfs to $P_BOOT..."
+mkdir -p "$MNT_BOOT/boot/grub"
+cp "$KERNEL_SRC" "$MNT_BOOT/boot/kernel"
+cp "$INITRD_SRC" "$MNT_BOOT/boot/initramfs.cpio"
+
+cat > "$MNT_BOOT/boot/grub/grub.cfg" <<EOF
+serial --unit=0 --speed=115200
+$TERM_OUT
+
+set timeout=2
+set default=0
+
+insmod multiboot2
+search --no-floppy --label COLIBOOT --set=root
+set prefix=(\$root)/boot/grub
+
+if [ "\$grub_platform" = efi ]; then
+    insmod all_video
+    set payload=1024x768x32,auto
+else
+    set payload=text
+fi
+
+menuentry "ColiOS (kernel hk)" {
+    echo "Loading kernel..."
+    multiboot2 /boot/kernel $CONSOLE_ARGS root=/dev/ram0 rdinit=/bin/coli-init
+    module2 /boot/initramfs.cpio initramfs
+    set gfxpayload=\$payload
+    echo "Booting..."
+    boot
+}
+EOF
+
+if [ "$BOOT_MODE" = "bios" ] || [ "$BOOT_MODE" = "hybrid" ]; then
+    log "Installing GRUB BIOS (i386-pc) on $DISK..."
+    grub-install --target=i386-pc --boot-directory="$MNT_BOOT/boot" \
+        --modules="part_msdos part_gpt fat multiboot2 normal configfile ext2 search" \
+        "$DISK"
+fi
+if [ "$BOOT_MODE" = "uefi" ] || [ "$BOOT_MODE" = "hybrid" ]; then
+    log "Installing GRUB UEFI (x86_64-efi --removable) on $P_BOOT..."
+    grub-install --target=x86_64-efi --efi-directory="$MNT_BOOT" \
+        --boot-directory="$MNT_BOOT/boot" --removable --no-nvram \
+        --modules="part_gpt fat multiboot2 normal configfile ext2 search all_video"
+fi
+
+if [ -x "$MNT_ROOT/usr/sbin/coli-setup-user" ]; then
+    printf "Configure hostname / user now? [y/N]: "
+    IFS= read -r run_setup
+    case "$run_setup" in
+        y|Y|yes|YES)
+            chroot "$MNT_ROOT" /usr/sbin/coli-setup-user || true
+            ;;
+    esac
+fi
+
+sync
+log "Installation complete. Remove the ISO and run: reboot"
