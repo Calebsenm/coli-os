@@ -54,7 +54,7 @@ for _old in "$STAGE" "$ISO_STAGE"; do
 done
 unset _old
 mkdir -p "$STAGE/bin" "$STAGE/mnt" "$STAGE/proc" "$STAGE/sys" "$STAGE/dev" \
-         "$STAGE/run" "$STAGE/var/run/horust" "$STAGE/boot/grub" "$ISO_STAGE/boot/grub"
+         "$STAGE/run" "$STAGE/run/log" "$STAGE/var/run/horust" "$STAGE/boot/grub" "$ISO_STAGE/boot/grub"
 
 log "Staging initramfs (mode PID1=$MODE) in $STAGE ..."
 # Base identical to hk/user/Makefile: busybox + rootfs /etc + glibc/bash/coreutils.
@@ -67,8 +67,11 @@ cp "$HK_DIR/target/user/x86_64-unknown-linux-gnu/release/boot_tester2" "$STAGE/b
 cp -a "$ART_DIR/coreutils/bin/." "$STAGE/bin/"
 cp "$ART_DIR/coli-init/coli-init" "$STAGE/bin/coli-init"
 cp "$ART_DIR/horust/horust" "$STAGE/bin/horust"
-if [[ -f "$ART_DIR/coli-fetch/coli-info" ]]; then install -m 0755 "$ART_DIR/coli-fetch/coli-info" "$STAGE/usr/bin/coli-info"; fi
 mkdir -p "$STAGE/usr/bin"
+if [[ -f "$ART_DIR/coli-sshd/colios-sshd" ]]; then
+    install -m 0755 "$ART_DIR/coli-sshd/colios-sshd" "$STAGE/usr/bin/colios-sshd"
+fi
+if [[ -f "$ART_DIR/coli-fetch/coli-info" ]]; then install -m 0755 "$ART_DIR/coli-fetch/coli-info" "$STAGE/usr/bin/coli-info"; fi
 if [[ -f "$ART_DIR/tools/bin/rg" ]]; then install -m 0755 "$ART_DIR/tools/bin/rg" "$STAGE/usr/bin/rg"; fi
 if [[ -f "$ART_DIR/tools/bin/fd" ]]; then install -m 0755 "$ART_DIR/tools/bin/fd" "$STAGE/usr/bin/fd"; fi
 
@@ -151,10 +154,15 @@ cp -a "$ROOT_DIR/overlay/." "$STAGE/"
 chmod 0755 "$STAGE/usr/lib/coli/network.sh" 2>/dev/null || true
 if [[ -d "$STAGE/usr/sbin" ]]; then
     for s in "$STAGE/usr/sbin/poweroff" "$STAGE/usr/sbin/reboot" "$STAGE/usr/sbin/halt" \
-             "$STAGE/usr/sbin/coli-setup-user" "$STAGE/usr/sbin/coli-install"; do
+             "$STAGE/usr/sbin/coli-setup-user" "$STAGE/usr/sbin/coli-install" \
+             "$STAGE/usr/sbin/coli-ssh"; do
         [[ -f "$s" ]] && chmod 0755 "$s"
     done
 fi
+# Empty SSH host key directory (mode 0700); keys are generated per machine,
+# never baked into the ISO.
+mkdir -p "$STAGE/var/lib/ssh"
+chmod 0700 "$STAGE/var/lib/ssh"
 # Convenience BusyBox symlinks (do not override existing coreutils/tools).
 for util in dmesg clear free df less sync vi; do
     if [[ ! -e "$STAGE/bin/$util" && ! -e "$STAGE/usr/bin/$util" ]]; then
@@ -199,7 +207,9 @@ if command -v sudo >/dev/null 2>&1; then
         "$STAGE/etc/nsswitch.conf" "$STAGE/etc/hostname" "$STAGE/etc/os-release" \
         "$STAGE/etc/coli-release" 2>/dev/null || true
     sudo chmod 0440 "$STAGE/etc/sudoers" 2>/dev/null || true
-    sudo chown -R root:root "$STAGE/etc/pam.d" "$STAGE/etc/horust" 2>/dev/null || true
+    sudo chown -R root:root "$STAGE/etc/pam.d" "$STAGE/etc/horust" "$STAGE/etc/ssh" "$STAGE/var/lib/ssh" 2>/dev/null || true
+    sudo chmod 0700 "$STAGE/var/lib/ssh" 2>/dev/null || true
+    sudo chmod 0644 "$STAGE/etc/ssh/sshd_config" 2>/dev/null || true
 fi
 
 # PID 1 visible by default + cmdline (hk: rdinit= has a fallback to /bin/init;
@@ -305,7 +315,7 @@ grub-mkrescue -o "$IMG_DIR/coli.iso" "$ISO_STAGE" >"$LOG_DIR/grub-mkrescue.log" 
 # No serial port required: GRUB shows on screen and the kernel sets tty0
 # as the preferred console (ttyS0 stays enabled).
 log "Generating VirtualBox variant in $IMG_DIR/coli-vbox.iso ..."
-write_grub_cfg "$ISO_STAGE/boot/grub/grub.cfg" "terminal_output console serial" "console=ttyS0 console=tty0" "2" "0"
+write_grub_cfg "$ISO_STAGE/boot/grub/grub.cfg" "terminal_output console serial" "console=ttyS0 console=tty0 quiet" "2" "0"
 grub-mkrescue -o "$IMG_DIR/coli-vbox.iso" "$ISO_STAGE" >"$LOG_DIR/grub-mkrescue-vbox.log" 2>&1 \
     || { tail -30 "$LOG_DIR/grub-mkrescue-vbox.log"; die "grub-mkrescue (vbox) failed (see log)"; }
 
@@ -332,11 +342,11 @@ case "$DISK_CONSOLE" in
         ;;
     vga)
         DISK_TERM_OUT="terminal_output console serial"
-        DISK_CONSOLE_ARGS="console=tty0"
+        DISK_CONSOLE_ARGS="console=tty0 quiet"
         ;;
     both)
         DISK_TERM_OUT="terminal_output console serial"
-        DISK_CONSOLE_ARGS="console=ttyS0 console=tty0"
+        DISK_CONSOLE_ARGS="console=ttyS0 console=tty0 quiet"
         ;;
     *) die "COLI_DISK_CONSOLE must be serial|vga|both (received: $DISK_CONSOLE)" ;;
 esac

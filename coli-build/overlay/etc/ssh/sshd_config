@@ -1,0 +1,16 @@
+# ColiOS SSH server configuration (colios-sshd)
+# Host keys are generated per machine on first start (/var/lib/ssh/) — never baked into the ISO.
+
+ListenAddress 0.0.0.0
+Port 22
+HostKey /var/lib/ssh/ssh_host_ed25519_key
+
+# Security defaults:
+# - Never allow remote root login by password.
+# - Public key authentication enabled via ~/.ssh/authorized_keys.
+# - Password authentication disabled by default; set to "yes" only for trusted lab LANs.
+PermitRootLogin no
+PubkeyAuthentication yes
+PasswordAuthentication no
+AuthorizedKeysFile .ssh/authorized_keys
+MaxAuthTries 6

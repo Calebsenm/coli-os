@@ -4,14 +4,14 @@
 # is absent, sleep instead of spinning in a restart loop.
 command = "/bin/sh -c '[ -c /dev/tty1 ] && exec /usr/bin/coli-getty --tty /dev/tty1 --login /usr/bin/login; exec sleep 60'"
 name = "console-tty1"
-stdout = "STDOUT"
-stderr = "STDERR"
+stdout = "/run/log/getty-tty1.log"
+stderr = "/run/log/getty-tty1.err"
 user = "root"
 start-delay = "0s"
 
 [restart]
 strategy = "always"
-backoff = "1s"
+backoff = "2s"
 attempts = 0
 
 [environment]

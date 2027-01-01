@@ -7,14 +7,14 @@
 # service on the server when syncing.
 command = "/bin/sh -c '[ -c /dev/ttyS0 ] && exec /usr/bin/coli-getty --tty /dev/ttyS0 --login /usr/bin/login; exec sleep 60'"
 name = "console-getty"
-stdout = "STDOUT"
-stderr = "STDERR"
+stdout = "/run/log/getty-ttyS0.log"
+stderr = "/run/log/getty-ttyS0.err"
 user = "root"
 start-delay = "0s"
 
 [restart]
 strategy = "always"
-backoff = "1s"
+backoff = "2s"
 attempts = 0
 
 [environment]

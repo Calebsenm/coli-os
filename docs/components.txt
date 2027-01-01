@@ -43,3 +43,7 @@ kibi
 brush
 - https://github.com/reubeno/brush
 - Bash/POSIX shell in Rust (prebuilt Musl, brush-shell-v0.5.0).
+
+colios-sshd (russh)
+- https://github.com/Eugeny/russh
+- ColiOS SSH server in Rust (`coli-build/coli-sshd`, `russh` 0.65, static Musl, disabled by default).

@@ -3,8 +3,8 @@
 # supervises it and restarts it on failure.
 command = "/bin/sh /usr/lib/coli/network.sh"
 name = "network"
-stdout = "STDOUT"
-stderr = "STDERR"
+stdout = "/run/log/network.log"
+stderr = "/run/log/network.err"
 user = "root"
 start-delay = "0s"
 

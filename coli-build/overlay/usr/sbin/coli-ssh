@@ -1,0 +1,116 @@
+#!/bin/sh
+# Manage the ColiOS SSH server (colios-sshd).
+# Horust's horustctl currently implements only `status`, so this helper manages
+# boot enablement via services-available/ symlink and runtime start/stop via PID.
+set -eu
+
+UNIT_NAME="40-sshd.toml"
+AVAIL="/etc/horust/services-available/$UNIT_NAME"
+ENABLED="/etc/horust/services/$UNIT_NAME"
+BIN="/usr/bin/colios-sshd"
+CFG="/etc/ssh/sshd_config"
+PIDFILE="/run/sshd.pid"
+LOGFILE="/run/log/sshd.log"
+ERRFILE="/run/log/sshd.err"
+
+die() { echo "coli-ssh: $*" >&2; exit 1; }
+
+require_root() {
+    [ "$(id -u)" -eq 0 ] || die "root privileges required (try: sudo coli-ssh ${1:-})"
+}
+
+is_running() {
+    if [ -f "$PIDFILE" ]; then
+        pid="$(cat "$PIDFILE" 2>/dev/null || true)"
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            return 0
+        fi
+    fi
+    return 1
+}
+
+cmd="${1:-status}"
+case "$cmd" in
+    enable)
+        require_root enable
+        [ -f "$AVAIL" ] || die "missing unit file: $AVAIL"
+        mkdir -p /etc/horust/services
+        ln -sf "$AVAIL" "$ENABLED"
+        echo "coli-ssh: enabled on boot ($ENABLED -> $AVAIL)"
+        ;;
+    disable)
+        require_root disable
+        rm -f "$ENABLED"
+        echo "coli-ssh: disabled on boot"
+        ;;
+    keygen)
+        require_root keygen
+        [ -x "$BIN" ] || die "missing binary: $BIN"
+        "$BIN" --config "$CFG" --keygen
+        ;;
+    start)
+        require_root start
+        [ -x "$BIN" ] || die "missing binary: $BIN"
+        if is_running; then
+            echo "coli-ssh: already running (pid $(cat "$PIDFILE"))"
+            exit 0
+        fi
+        mkdir -p /run/log /var/lib/ssh
+        chmod 0700 /var/lib/ssh
+        "$BIN" --config "$CFG" >>"$LOGFILE" 2>>"$ERRFILE" </dev/null &
+        echo "$!" > "$PIDFILE"
+        sleep 1
+        if is_running; then
+            echo "coli-ssh: started (pid $(cat "$PIDFILE"))"
+        else
+            rm -f "$PIDFILE"
+            echo "coli-ssh: failed to start; see $ERRFILE" >&2
+            tail -n 20 "$ERRFILE" >&2 2>/dev/null || true
+            exit 1
+        fi
+        ;;
+    stop)
+        require_root stop
+        if is_running; then
+            pid="$(cat "$PIDFILE")"
+            kill "$pid" 2>/dev/null || true
+            waited=0
+            while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt 3 ]; do
+                sleep 1
+                waited=$((waited + 1))
+            done
+            if kill -0 "$pid" 2>/dev/null; then
+                kill -9 "$pid" 2>/dev/null || true
+            fi
+            rm -f "$PIDFILE"
+            echo "coli-ssh: stopped (pid $pid)"
+        else
+            rm -f "$PIDFILE"
+            echo "coli-ssh: not running"
+        fi
+        ;;
+    status)
+        if [ -e "$ENABLED" ]; then
+            echo "boot:    enabled ($ENABLED)"
+        else
+            echo "boot:    disabled"
+        fi
+        if is_running; then
+            echo "runtime: running (pid $(cat "$PIDFILE"))"
+        else
+            echo "runtime: stopped"
+        fi
+        if command -v horustctl >/dev/null 2>&1; then
+            horustctl --uds-folder-path /run/horust status sshd 2>/dev/null || true
+        fi
+        if [ -f /var/lib/ssh/ssh_host_ed25519_key ]; then
+            echo "hostkey: present (/var/lib/ssh/ssh_host_ed25519_key)"
+        else
+            echo "hostkey: not generated yet (created on first start or 'sudo coli-ssh keygen')"
+        fi
+        ;;
+    *)
+        echo "Usage: coli-ssh {enable|disable|start|stop|status|keygen}" >&2
+        exit 2
+        ;;
+esac

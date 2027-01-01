@@ -64,6 +64,12 @@ QEMU_SMP=1 ./03-run-qemu.sh --disk-interactive
   ext4. The kernel copy in the images is also stripped (108 MB ->
   ~7 MB) after GRUB BIOS reads of the unstripped kernel through
   emulated storage failed intermittently.
+- In VirtualBox the VM must use the **ICH9** chipset: with the default
+  PIIX3, hk's e1000 never receives interrupts (`NO-CARRIER`, no DHCP).
+  VirtualBox boots also hit the hk TSC calibration panic
+  (`no undisturbed calibration against the PIT`, since 2026-12-26)
+  intermittently — reset the VM and retry. SSH from the host works over
+  the NAT forward to guest port 22; see `docs/ssh.md`.
 - The disk image console is serial only (`ttyS0`): in VirtualBox enable
   the serial port (COM1), or you will not see GRUB or the login.
 - Exact versions of each piece: [`coli-build/pins.env`](coli-build/pins.env).

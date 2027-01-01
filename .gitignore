@@ -3,6 +3,7 @@
 
 # Build artifacts and tests
 /coli-build/work/
+/coli-build/coli-sshd/target/
 *.iso
 *.log
 

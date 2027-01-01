@@ -255,6 +255,12 @@ fn find_root_device() -> Option<String> {
     None
 }
 
+fn cmdline_has_quiet() -> bool {
+    std::fs::read_to_string("/proc/cmdline")
+        .map(|s| s.split_whitespace().any(|tok| tok == "quiet"))
+        .unwrap_or(false)
+}
+
 /// If there is a readable installed root, switch to it with
 /// switch_root and Horust becomes PID 1 from the disk. If not (live
 /// ISO), returns false and the flow continues from the initramfs as before.
@@ -315,12 +321,18 @@ fn switch_to_installed_root() -> bool {
     ] {
         move_mount(src, dst);
     }
-    let err = Command::new("/sbin/switch_root")
-        .arg("/newroot")
-        .arg("/bin/horust")
-        .arg("-v")
-        // Bypass /var/run on ext4 entirely (see the /run note above):
-        // the UDS folder lives on the moved tmpfs.
+    // If MS_MOVE did not carry /dev/pts along, move it explicitly.
+    if Path::new("/dev/pts/ptmx").exists() {
+        move_mount("/dev/pts", "/newroot/dev/pts");
+    }
+    let mut cmd = Command::new("/sbin/switch_root");
+    cmd.arg("/newroot").arg("/bin/horust");
+    if !cmdline_has_quiet() {
+        cmd.arg("-v");
+    }
+    // Bypass /var/run on ext4 entirely (see the /run note above):
+    // the UDS folder lives on the moved tmpfs.
+    let err = cmd
         .arg("--uds-folder-path")
         .arg("/run/horust")
         .exec();
@@ -381,9 +393,13 @@ fn main() {
     mount("proc", "/proc", "proc", "");
     mount("sysfs", "/sys", "sysfs", "");
     mount("devtmpfs", "/dev", "devtmpfs", "");
+    if let Err(e) = std::fs::create_dir_all("/dev/pts") {
+        log_err(&format!("mkdir /dev/pts: {e}"));
+    }
+    mount("devpts", "/dev/pts", "devpts", "gid=5,mode=620,ptmxmode=666");
     mount("tmpfs", "/run", "tmpfs", "mode=755");
 
-    for dir in ["/run/horust", "/var/run/horust"] {
+    for dir in ["/run/horust", "/run/log", "/var/run/horust"] {
         if let Err(e) = std::fs::create_dir_all(dir) {
             log_err(&format!("mkdir {dir}: {e}"));
         }
@@ -396,7 +412,11 @@ fn main() {
     loop {
         if Path::new("/bin/horust").exists() {
             log("exec /bin/horust (Horust becomes PID 1)");
-            let err = Command::new("/bin/horust").arg("-v").exec();
+            let mut cmd = Command::new("/bin/horust");
+            if !cmdline_has_quiet() {
+                cmd.arg("-v");
+            }
+            let err = cmd.exec();
             log_err(&format!("exec /bin/horust returned: {err}"));
             // If exec returned, Horust could not even load: do not insist on a closed loop.
             thread::sleep(Duration::from_secs(1));

@@ -1,0 +1,23 @@
+# ColiOS SSH server (disabled by default; stored in services-available/).
+# Enable on boot with: sudo coli-ssh enable
+# Disable on boot with: sudo coli-ssh disable
+command = "/usr/bin/colios-sshd --config /etc/ssh/sshd_config"
+name = "sshd"
+stdout = "/run/log/sshd.log"
+stderr = "/run/log/sshd.err"
+user = "root"
+start-delay = "0s"
+
+[restart]
+strategy = "on-failure"
+backoff = "3s"
+attempts = 0
+
+[environment]
+keep-env = false
+re-export = ["PATH"]
+additional = { COLI = "sshd" }
+
+[termination]
+signal = "TERM"
+wait = "5s"

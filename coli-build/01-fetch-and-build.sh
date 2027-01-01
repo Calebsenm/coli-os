@@ -181,6 +181,13 @@ mkdir -p "$ART_DIR/coli-init"
 cp "$ROOT_DIR/coli-init/target/$TARGET/release/coli-init" "$ART_DIR/coli-init/coli-init"
 check_static "$ART_DIR/coli-init/coli-init"
 
+# --- coli-sshd (ColiOS SSH server powered by russh, musl static) -------------
+log "Building colios-sshd for $TARGET ..."
+(cd "$ROOT_DIR/coli-sshd" && cargo build --release --target "$TARGET")
+mkdir -p "$ART_DIR/coli-sshd"
+cp "$ROOT_DIR/coli-sshd/target/$TARGET/release/colios-sshd" "$ART_DIR/coli-sshd/colios-sshd"
+check_static "$ART_DIR/coli-sshd/colios-sshd"
+
 # --- coli-info (system info in Rust, no external dependencies) -----
 log "Building coli-info for $TARGET ..."
 (cd "$ROOT_DIR/coli-fetch" && cargo build --release --target "$TARGET")
@@ -313,7 +320,8 @@ check_static "$ART_DIR/brush/bin/brush"
   echo "$COLI_UTILS_PIN  coli-utils/coli-getty";
   echo "$COLI_UTILS_PIN  coli-utils/unix_chkpwd (glibc, coli-chkpwd)";
   echo "$COLI_UTILS_PIN  coli-utils/coli (musl, coli-pkg)";
-  echo "$SHADOW_PIN  shadow/bin/login (uu_login, pin HEAD)"; } > "$ART_DIR/PINS.txt"
+  echo "$SHADOW_PIN  shadow/bin/login (uu_login, pin HEAD)";
+  echo "$RUSSH_VERSION  coli-sshd/colios-sshd (russh, musl)"; } > "$ART_DIR/PINS.txt"
 ( cd "$ART_DIR" && find . -type f -exec sha256sum {} + ) > "$ART_DIR/SHA256SUMS.txt" || true
 
 echo "[01] Artifacts in $ART_DIR"
